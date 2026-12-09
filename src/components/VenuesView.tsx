@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { LeagueId, Match, Venue } from '../types/tournament';
 import { useTournamentStore } from '../hooks/useTournamentStore';
-import { LEAGUE_CONFIGS, formatIndonesianDate } from '../data/seedData';
+import { LEAGUE_CONFIGS, compareMatchDates, formatIndonesianDate } from '../data/seedData';
 
 interface VenuesViewProps {
   onOpenVenueSchedule?: (venueId: string) => void;
@@ -48,7 +48,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({ onOpenVenueSchedule }) =
       }
     });
     map.forEach((list) => {
-      list.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
+      list.sort((a, b) => compareMatchDates(a.date, b.date) || a.order - b.order);
     });
     return map;
   }, [venues, matches]);
@@ -293,7 +293,9 @@ export const VenuesView: React.FC<VenuesViewProps> = ({ onOpenVenueSchedule }) =
                           </span>
                           <span className="inline-flex items-center gap-1 text-[12.5px] text-[#E6CFD4] tabular-nums">
                             <Clock className="w-3.5 h-3.5 text-[#FF6B81]" />
-                            {formatIndonesianDate(m.date)} · {m.time} WIB
+                            {m.date
+                              ? `${formatIndonesianDate(m.date)}${m.time ? ` · ${m.time} WIB` : ''}`
+                              : 'Tanggal belum ditentukan'}
                           </span>
                         </div>
                         <div className="text-[14.5px] font-bold text-white truncate">

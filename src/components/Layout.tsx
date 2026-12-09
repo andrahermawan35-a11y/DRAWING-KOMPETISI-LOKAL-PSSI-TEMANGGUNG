@@ -676,8 +676,8 @@ export const Layout: React.FC<LayoutProps> = ({
                     Reset Semua ke Data Awal (Penuh)
                   </div>
                   <p className="text-[13px] text-[#E6CFD4] mt-0.5">
-                    Mengembalikan 52 peserta &amp; nomor urut awal (1–16/20), 8 lapangan resmi,
-                    49 jadwal pertandingan, dan mengosongkan hasil drawing serta skor.
+                    Mengembalikan 52 peserta &amp; nomor urut awal (1–16/20), 9 lapangan resmi (termasuk Stadion Bhumi Phala),
+                    49 jadwal pertandingan (10–15 Des 2026), dan mengosongkan hasil drawing serta skor.
                   </p>
                 </div>
               </label>

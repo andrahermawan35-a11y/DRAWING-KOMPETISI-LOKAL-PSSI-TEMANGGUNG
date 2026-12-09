@@ -13,7 +13,12 @@ import {
 } from 'lucide-react';
 import { LeagueId, Match } from '../types/tournament';
 import { useTournamentStore } from '../hooks/useTournamentStore';
-import { LEAGUE_CONFIGS, formatIndonesianDate, formatShortTableDate } from '../data/seedData';
+import {
+  LEAGUE_CONFIGS,
+  compareMatchDates,
+  formatIndonesianDate,
+  formatShortTableDate,
+} from '../data/seedData';
 import { MatchEditModal } from './MatchEditModal';
 import {
   exportScheduleExcel,
@@ -66,13 +71,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
   const [dateModalOpen, setDateModalOpen] = useState(false);
   const [editingDateTarget, setEditingDateTarget] = useState<string | null>(null);
-  const [dateInput, setDateInput] = useState('2026-12-16');
+  const [dateInput, setDateInput] = useState('2026-12-15');
 
   const activeMatrixDates = useMemo(() => {
     if (!showAllMatchDates) {
-      return meta.scheduleDates;
+      return meta.scheduleDates.filter(Boolean);
     }
-    const allSet = new Set([...meta.scheduleDates, ...matches.map((m) => m.date)]);
+    const allSet = new Set([
+      ...meta.scheduleDates.filter(Boolean),
+      ...matches.map((m) => m.date).filter(Boolean),
+    ]);
     return Array.from(allSet).sort();
   }, [meta.scheduleDates, matches, showAllMatchDates]);
 
@@ -92,17 +100,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
           (targetV ? m.venueName.toLowerCase() === targetV.name.toLowerCase() : false)
         );
       })
-      .sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
+      .sort((a, b) => compareMatchDates(a.date, b.date) || a.order - b.order);
   }, [matches, leagueFilter, effectiveVenueFilter, venues]);
 
   const fixturesByDate = useMemo(() => {
     const groups = new Map<string, Match[]>();
     filteredFixtures.forEach((m) => {
-      const list = groups.get(m.date) || [];
+      const key = m.date || '';
+      const list = groups.get(key) || [];
       list.push(m);
-      groups.set(m.date, list);
+      groups.set(key, list);
     });
-    return Array.from(groups.entries()).sort(([d1], [d2]) => d1.localeCompare(d2));
+    return Array.from(groups.entries()).sort(([d1], [d2]) => compareMatchDates(d1, d2));
   }, [filteredFixtures]);
 
   const handleOpenCellCreate = (venueId: string, date: string) => {
@@ -160,8 +169,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         awayFromMatch: data.awayFromMatch ?? null,
         awayTeamId: data.awayTeamId ?? null,
         awayTeamName: data.awayTeamName || 'Tim 2',
-        date: data.date || '2026-12-10',
-        time: data.time || '15.30',
+        date: data.date ?? '',
+        time: data.time ?? (data.date ? '15.30' : ''),
         venueId: data.venueId || venues[0]?.id || 'v_jragan',
         venueName: data.venueName || venues[0]?.name || 'Lapangan Jragan',
         homeScore: data.homeScore ?? null,
@@ -270,12 +279,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
               onClick={() => setShowAllMatchDates((v) => !v)}
               className="h-10 px-3.5 rounded-lg border border-[#5C1A28] bg-[#240B11] hover:bg-[#3A0C15] text-[13px] font-semibold text-white cursor-pointer"
             >
-              {showAllMatchDates ? 'Tampilkan Periode Utama (6 Hari)' : 'Tampilkan Semua Tanggal (s/d Final)'}
+              {showAllMatchDates ? 'Tampilkan Periode Utama (6 Hari)' : 'Tampilkan Semua Tanggal'}
             </button>
             <button
               onClick={() => {
                 setEditingDateTarget(null);
-                setDateInput('2026-12-16');
+                setDateInput('2026-12-15');
                 setDateModalOpen(true);
               }}
               className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] hover:from-[#DC2645] hover:to-[#8B0F24] text-white text-[13px] font-semibold cursor-pointer border border-[#FF6B81]/40"
@@ -334,6 +343,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                     <div className="text-[11.5px] font-semibold text-[#FCD34D] tabular-nums">
                       {venueMatchesTotal} Pertandingan
                     </div>
+                    {matches.some(
+                      (m) =>
+                        (m.venueId === venue.id ||
+                          m.venueName.toLowerCase() === venue.name.toLowerCase()) &&
+                        !m.date
+                    ) && (
+                      <div className="text-[11px] font-medium text-[#FECDD3] mt-0.5">
+                        Tanggal menyusul (di daftar bawah)
+                      </div>
+                    )}
                   </td>
                   {activeMatrixDates.map((dateStr) => {
                     const cellMatches = matches
@@ -414,7 +433,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
               Jadwal Pertandingan &amp; Hasil Resmi (Matchweek Feed)
             </h3>
             <p className="text-[14px] text-[#E6CFD4] mt-0.5">
-              Tampilan jadwal harian lengkap beserta hari, tanggal, jam 15.30 WIB, lapangan, liga, dan skor yang dapat diubah.
+              Tampilan jadwal harian lengkap beserta hari, tanggal, jam kick-off WIB, lapangan, liga, dan skor yang dapat diubah.
             </p>
           </div>
 
@@ -477,7 +496,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                 <div className="flex items-center gap-2.5">
                   <Calendar className="w-5 h-5 text-[#FCD34D]" />
                   <span className="font-serif-match text-[18px] font-bold tracking-wide">
-                    {formatIndonesianDate(dateStr, true)}
+                    {dateStr ? formatIndonesianDate(dateStr, true) : 'Jadwal Stadion · Tanggal Belum Ditentukan'}
                   </span>
                 </div>
                 <span className="text-[13.5px] font-bold text-[#FCD34D] tabular-nums">
@@ -511,7 +530,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                         <div className="w-full flex items-center gap-3 text-[13px] text-[#E6CFD4]">
                           <span className="inline-flex items-center gap-1 tabular-nums">
                             <Clock className="w-4 h-4 text-[#FCD34D]" />
-                            {m.time} WIB
+                            {m.time ? `${m.time} WIB` : 'Waktu menyusul'}
                           </span>
                           <span className="inline-flex items-center gap-1">
                             <MapPin className="w-4 h-4 text-[#FF6B81]" />
@@ -541,7 +560,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                           }`}
                           title="Klik untuk ubah skor"
                         >
-                          {hasScore ? `${m.homeScore} - ${m.awayScore}` : m.time}
+                          {hasScore ? `${m.homeScore} - ${m.awayScore}` : m.time || 'TBA'}
                         </button>
 
                         <div

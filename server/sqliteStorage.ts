@@ -6,6 +6,7 @@ import {
   INITIAL_TEAMS,
   INITIAL_TOURNAMENT_META,
   INITIAL_VENUES,
+  reconcileLegacySchedule,
   resolveBracketMatches,
 } from '../src/data/seedData.ts';
 import type {
@@ -134,6 +135,30 @@ export class SqliteStorageBackend implements StorageBackend {
       };
       if (metaCount.cnt === 0) {
         this.seedInDb(false);
+      } else {
+        const reconciled = reconcileLegacySchedule(
+          this.readVenues(),
+          this.readMatches(),
+          this.readMeta()
+        );
+        if (reconciled.changed) {
+          const ts = nowIso();
+          this.runTx(() => {
+            db.exec('DELETE FROM venues; DELETE FROM matches;');
+            for (const v of reconciled.venues) this.insertVenueRow(v, ts);
+            for (const m of reconciled.matches) this.insertMatchRow(m, ts);
+            db.prepare(
+              'INSERT OR REPLACE INTO tournament_meta (id, title, season, schedule_dates, seeded, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+            ).run(
+              reconciled.meta.id,
+              reconciled.meta.title,
+              reconciled.meta.season,
+              JSON.stringify(reconciled.meta.scheduleDates),
+              reconciled.meta.seeded ? 1 : 0,
+              ts
+            );
+          });
+        }
       }
     })();
 

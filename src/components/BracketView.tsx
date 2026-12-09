@@ -149,7 +149,7 @@ const SolidKpiMatchCard: React.FC<SolidKpiMatchCardProps> = ({ match, fallbackTi
         </span>
         <span className="inline-flex items-center gap-1 shrink-0 tabular-nums">
           <Calendar className="w-3 h-3 text-[#FCD34D]" />
-          {formatShortTableDate(match.date)}
+          {match.date ? formatShortTableDate(match.date) : 'Tanggal menyusul'}
         </span>
       </div>
     </div>
@@ -233,8 +233,8 @@ export const BracketView: React.FC<BracketViewProps> = ({
         awayFromMatch: data.awayFromMatch ?? null,
         awayTeamId: data.awayTeamId ?? null,
         awayTeamName: data.awayTeamName || 'Tim 2',
-        date: data.date || '2026-12-10',
-        time: data.time || '15.30',
+        date: data.date ?? '',
+        time: data.time ?? (data.date ? '15.30' : ''),
         venueId: data.venueId || venues[0]?.id || 'v_jragan',
         venueName: data.venueName || venues[0]?.name || 'Lapangan Jragan',
         homeScore: data.homeScore ?? null,
@@ -488,21 +488,13 @@ export const BracketView: React.FC<BracketViewProps> = ({
             <div className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#5C0A16] to-[#2B070E] border border-[#9E142C]">
               <div className="font-heading text-[13.5px] font-bold text-white">SEMIFINAL</div>
               <div className="text-[12px] text-[#FCD34D] font-medium">
-                {leagueId === 'liga1'
-                  ? '18 & 19 Des 2026'
-                  : leagueId === 'liga2'
-                  ? '16 & 17 Des 2026'
-                  : '14 & 15 Des 2026'}
+                Stadion Bhumi Phala · Tanggal Menyusul
               </div>
             </div>
             <div className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#B45309] to-[#6E0D1E] border border-[#F59E0B]">
               <div className="font-heading text-[13.5px] font-bold text-white">FINAL &amp; JUARA</div>
               <div className="text-[12px] text-[#FEF3C7] font-medium">
-                {leagueId === 'liga1'
-                  ? '22 Des 2026'
-                  : leagueId === 'liga2'
-                  ? '21 Des 2026'
-                  : '20 Des 2026'}
+                Stadion Bhumi Phala · Tanggal Menyusul
               </div>
             </div>
           </div>

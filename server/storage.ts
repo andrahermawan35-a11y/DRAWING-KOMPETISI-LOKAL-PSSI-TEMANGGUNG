@@ -6,6 +6,7 @@ import {
   INITIAL_TEAMS,
   INITIAL_TOURNAMENT_META,
   INITIAL_VENUES,
+  reconcileLegacySchedule,
   resolveBracketMatches,
 } from '../src/data/seedData.ts';
 import type {
@@ -92,9 +93,8 @@ function normalizeSnapshot(raw: Partial<StoreDocument> | null | undefined): Stor
     return createInitialDocument(raw?.auth ?? null);
   }
   const teams = raw.teams.map((t) => ({ ...t }));
-  const venues = raw.venues.map((v) => ({ ...v }));
-  const matches = resolveBracketMatches(raw.matches.map((m) => ({ ...m })), teams);
-  const meta: TournamentMeta = raw.meta
+  const rawVenues = raw.venues.map((v) => ({ ...v }));
+  const rawMeta: TournamentMeta = raw.meta
     ? {
         ...raw.meta,
         scheduleDates: Array.isArray(raw.meta.scheduleDates)
@@ -102,13 +102,19 @@ function normalizeSnapshot(raw: Partial<StoreDocument> | null | undefined): Stor
           : [...INITIAL_TOURNAMENT_META.scheduleDates],
       }
     : { ...INITIAL_TOURNAMENT_META, seeded: true };
+  const reconciled = reconcileLegacySchedule(
+    rawVenues,
+    raw.matches.map((m) => ({ ...m })),
+    rawMeta
+  );
+  const matches = resolveBracketMatches(reconciled.matches, teams);
   const activities = Array.isArray(raw.activities) ? raw.activities.slice(0, 12) : [];
   return {
     auth: raw.auth ?? null,
     teams,
-    venues,
+    venues: reconciled.venues,
     matches,
-    meta,
+    meta: reconciled.meta,
     activities,
     isModified: Boolean(raw.isModified),
   };

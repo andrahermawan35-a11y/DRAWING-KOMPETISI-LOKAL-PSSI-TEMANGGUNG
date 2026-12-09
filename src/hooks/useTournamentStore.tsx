@@ -4,6 +4,7 @@ import {
   INITIAL_TEAMS,
   INITIAL_TOURNAMENT_META,
   INITIAL_VENUES,
+  reconcileLegacySchedule,
   resolveBracketMatches,
 } from '../data/seedData';
 import {
@@ -32,7 +33,7 @@ interface TournamentStatePayload {
   isModified?: boolean;
 }
 
-const PUBLIC_SNAPSHOT_KEY = 'pssi_tmg_public_snapshot_v1';
+const PUBLIC_SNAPSHOT_KEY = 'pssi_tmg_public_snapshot_v3';
 
 function readPublicSnapshot(): TournamentStatePayload | null {
   try {
@@ -40,7 +41,17 @@ function readPublicSnapshot(): TournamentStatePayload | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as TournamentStatePayload;
     if (Array.isArray(parsed?.teams) && Array.isArray(parsed?.venues) && Array.isArray(parsed?.matches)) {
-      return parsed;
+      const reconciled = reconcileLegacySchedule(
+        parsed.venues,
+        parsed.matches,
+        parsed.meta || INITIAL_TOURNAMENT_META
+      );
+      return {
+        ...parsed,
+        venues: reconciled.venues,
+        matches: reconciled.matches,
+        meta: reconciled.meta,
+      };
     }
   } catch {
     // Ignore storage read issues

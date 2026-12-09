@@ -110,8 +110,8 @@ export const MatchEditModal: React.FC<MatchEditModalProps> = ({
       awayTeamName:
         awayTeamName.trim() ||
         (awaySourceType === 'slot' ? `Slot [${aSlotNum}]` : `Pemenang ${awayFromMatch}`),
-      date,
-      time: time.trim() || '15.30',
+      date: date.trim(),
+      time: time.trim(),
       venueId: selectedVenue?.id ?? venueId,
       venueName: selectedVenue?.name ?? 'Lapangan Jragan',
       homeScore: hScore,

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { ActivePage, LeagueId } from '../types/tournament';
 import { useTournamentStore } from '../hooks/useTournamentStore';
-import { LEAGUE_CONFIGS, formatIndonesianDate } from '../data/seedData';
+import { LEAGUE_CONFIGS, compareMatchDates, formatIndonesianDate } from '../data/seedData';
 
 interface DashboardViewProps {
   onNavigate: (page: ActivePage, league?: LeagueId) => void;
@@ -65,7 +65,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const upcomingMatches = useMemo(() => {
     return [...matches]
       .filter((m) => m.status !== 'completed')
-      .sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order)
+      .sort((a, b) => compareMatchDates(a.date, b.date) || a.order - b.order)
       .slice(0, 6);
   }, [matches]);
 
@@ -120,7 +120,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           </h2>
           <p className="text-[15px] sm:text-[15.5px] text-[#FDE8EC] leading-relaxed mb-6 max-w-xl">
             Pusat kendali terpadu untuk pengelolaan 52 tim peserta Liga 1, Liga 2, dan Liga 3,
-            pengundian bagan sistem gugur secara langsung, serta sinkronisasi jadwal pertandingan di 8 lapangan resmi.
+            pengundian bagan sistem gugur secara langsung, serta sinkronisasi jadwal pertandingan di {stats.totalVenues} lapangan resmi.
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -462,7 +462,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       {lc.shortName} · {m.matchCode}
                     </span>
                     <span className="text-[#E6CFD4] tabular-nums font-medium">
-                      {formatIndonesianDate(m.date)} · {m.time}
+                      {m.date
+                        ? `${formatIndonesianDate(m.date)}${m.time ? ` · ${m.time}` : ''}`
+                        : 'Tanggal menyusul'}
                     </span>
                   </div>
                   <div className="text-[14px] font-bold text-white truncate">
@@ -509,7 +511,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
           <div className="mt-5 pt-4 border-t border-[#4D1622]">
             <div className="flex items-center justify-between mb-2.5">
-              <span className="text-[13.5px] font-bold text-white">8 Lapangan Resmi</span>
+              <span className="text-[13.5px] font-bold text-white">{stats.totalVenues} Lapangan Resmi</span>
               <button
                 onClick={() => onNavigate('venues')}
                 className="text-[12.5px] text-[#FCD34D] font-semibold hover:underline cursor-pointer"
@@ -518,7 +520,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               </button>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {venues.slice(0, 8).map((v) => (
+              {venues.map((v) => (
                 <span
                   key={v.id}
                   className="text-[12px] font-medium px-2.5 py-1 rounded-md bg-[#260B11] text-white border border-[#521824]"
