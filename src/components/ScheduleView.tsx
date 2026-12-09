@@ -21,7 +21,15 @@ import {
   exportScheduleWordSerif,
 } from '../utils/exporters';
 
-export const ScheduleView: React.FC = () => {
+interface ScheduleViewProps {
+  venueFilter?: string;
+  onChangeVenueFilter?: (venueId: string) => void;
+}
+
+export const ScheduleView: React.FC<ScheduleViewProps> = ({
+  venueFilter = 'all',
+  onChangeVenueFilter,
+}) => {
   const {
     teams,
     venues,
@@ -38,7 +46,13 @@ export const ScheduleView: React.FC = () => {
   } = useTournamentStore();
 
   const [leagueFilter, setLeagueFilter] = useState<'all' | LeagueId>('all');
-  const [showAllMatchDates, setShowAllMatchDates] = useState(false);
+  const [localVenueFilter, setLocalVenueFilter] = useState<string>(venueFilter);
+  const effectiveVenueFilter = onChangeVenueFilter ? venueFilter : localVenueFilter;
+  const setVenueFilterValue = (val: string) => {
+    if (onChangeVenueFilter) onChangeVenueFilter(val);
+    else setLocalVenueFilter(val);
+  };
+  const [showAllMatchDates, setShowAllMatchDates] = useState(true);
 
   const [editingMatch, setEditingMatch] = useState<Match | null>(null);
   const [createCellContext, setCreateCellContext] = useState<{
@@ -64,11 +78,24 @@ export const ScheduleView: React.FC = () => {
     return Array.from(allSet).sort();
   }, [meta.scheduleDates, matches, showAllMatchDates]);
 
+  const filteredVenues = useMemo(() => {
+    if (effectiveVenueFilter === 'all') return venues;
+    return venues.filter((v) => v.id === effectiveVenueFilter);
+  }, [venues, effectiveVenueFilter]);
+
   const filteredFixtures = useMemo(() => {
     return matches
       .filter((m) => leagueFilter === 'all' || m.leagueId === leagueFilter)
+      .filter((m) => {
+        if (effectiveVenueFilter === 'all') return true;
+        const targetV = venues.find((v) => v.id === effectiveVenueFilter);
+        return (
+          m.venueId === effectiveVenueFilter ||
+          (targetV ? m.venueName.toLowerCase() === targetV.name.toLowerCase() : false)
+        );
+      })
       .sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
-  }, [matches, leagueFilter]);
+  }, [matches, leagueFilter, effectiveVenueFilter, venues]);
 
   const fixturesByDate = useMemo(() => {
     const groups = new Map<string, Match[]>();
@@ -313,17 +340,31 @@ export const ScheduleView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#3D141D] text-[14px]">
-              {venues.map((venue, idx) => (
+              {filteredVenues.map((venue, idx) => {
+                const venueMatchesTotal = matches.filter(
+                  (m) =>
+                    m.venueId === venue.id ||
+                    m.venueName.toLowerCase() === venue.name.toLowerCase()
+                ).length;
+                return (
                 <tr key={venue.id} className="hover:bg-[#230B11]/60 transition-colors">
                   <td className="py-3.5 px-3 text-center font-mono font-bold text-[#FCD34D] tabular-nums border-r border-[#3D141D]">
                     {idx + 1}
                   </td>
                   <td className="py-3.5 px-4 font-bold text-white border-r border-[#3D141D]">
-                    {venue.name.replace('Lapangan ', '')}
+                    <div>{venue.name.replace('Lapangan ', '')}</div>
+                    <div className="text-[11.5px] font-semibold text-[#FCD34D] tabular-nums">
+                      {venueMatchesTotal} Pertandingan
+                    </div>
                   </td>
                   {activeMatrixDates.map((dateStr) => {
                     const cellMatches = matches
-                      .filter((m) => m.venueId === venue.id && m.date === dateStr)
+                      .filter(
+                        (m) =>
+                          (m.venueId === venue.id ||
+                            m.venueName.toLowerCase() === venue.name.toLowerCase()) &&
+                          m.date === dateStr
+                      )
                       .sort((a, b) => a.order - b.order);
 
                     return (
@@ -380,7 +421,8 @@ export const ScheduleView: React.FC = () => {
                     );
                   })}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -398,30 +440,51 @@ export const ScheduleView: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-[#0B0708] border border-[#4D1622]">
-            <button
-              onClick={() => setLeagueFilter('all')}
-              className={`px-3.5 py-2 rounded-lg text-[13px] font-semibold cursor-pointer ${
-                leagueFilter === 'all'
-                  ? 'bg-gradient-to-r from-[#9E142C] to-[#5C0A16] text-white'
-                  : 'text-[#D6B4BB] hover:text-white'
-              }`}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={effectiveVenueFilter}
+              onChange={(e) => setVenueFilterValue(e.target.value)}
+              className="h-10 px-3 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[13px] font-semibold text-white focus:outline-none focus:border-[#E11D48]"
             >
-              Semua Liga
-            </button>
-            {(['liga1', 'liga2', 'liga3'] as LeagueId[]).map((lid) => (
+              <option value="all">Semua Lapangan ({matches.length} Laga)</option>
+              {venues.map((v) => {
+                const cnt = matches.filter(
+                  (m) =>
+                    m.venueId === v.id || m.venueName.toLowerCase() === v.name.toLowerCase()
+                ).length;
+                return (
+                  <option key={v.id} value={v.id}>
+                    {v.name} ({cnt} Laga)
+                  </option>
+                );
+              })}
+            </select>
+
+            <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-[#0B0708] border border-[#4D1622]">
               <button
-                key={lid}
-                onClick={() => setLeagueFilter(lid)}
-                className={`px-3.5 py-2 rounded-lg text-[13px] font-semibold cursor-pointer ${
-                  leagueFilter === lid
+                onClick={() => setLeagueFilter('all')}
+                className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold cursor-pointer ${
+                  leagueFilter === 'all'
                     ? 'bg-gradient-to-r from-[#9E142C] to-[#5C0A16] text-white'
                     : 'text-[#D6B4BB] hover:text-white'
                 }`}
               >
-                {LEAGUE_CONFIGS[lid].shortName}
+                Semua Liga
               </button>
-            ))}
+              {(['liga1', 'liga2', 'liga3'] as LeagueId[]).map((lid) => (
+                <button
+                  key={lid}
+                  onClick={() => setLeagueFilter(lid)}
+                  className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold cursor-pointer ${
+                    leagueFilter === lid
+                      ? 'bg-gradient-to-r from-[#9E142C] to-[#5C0A16] text-white'
+                      : 'text-[#D6B4BB] hover:text-white'
+                  }`}
+                >
+                  {LEAGUE_CONFIGS[lid].shortName}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 

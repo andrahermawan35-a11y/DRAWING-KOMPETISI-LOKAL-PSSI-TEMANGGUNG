@@ -1,17 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
   Bell,
   Calendar,
   ChevronDown,
   ChevronRight,
+  Eye,
+  EyeOff,
   GitBranch,
+  KeyRound,
   LayoutDashboard,
   Lock,
   LogIn,
   LogOut,
   MapPin,
   Menu,
+  RotateCcw,
   Search,
   ShieldCheck,
   Shuffle,
@@ -25,14 +30,22 @@ import { LEAGUE_CONFIGS } from '../data/seedData';
 
 interface LayoutProps {
   activePage: ActivePage;
+  canGoBack: boolean;
   onNavigate: (page: ActivePage, contextLeague?: LeagueId) => void;
+  onGoBack: () => void;
   children: React.ReactNode;
 }
 
-export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children }) => {
+export const Layout: React.FC<LayoutProps> = ({
+  activePage,
+  canGoBack,
+  onNavigate,
+  onGoBack,
+  children,
+}) => {
   const {
-    user,
     isAdmin,
+    needsAuthSetup,
     isSyncing,
     teams,
     venues,
@@ -42,8 +55,15 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
     dismissToast,
     loginModalOpen,
     setLoginModalOpen,
-    loginWithGoogle,
+    changePasswordModalOpen,
+    setChangePasswordModalOpen,
+    resetModalOpen,
+    setResetModalOpen,
+    setupAdminPassword,
+    loginWithPassword,
+    changeAdminPassword,
     logout,
+    resetTournamentData,
   } = useTournamentStore();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -55,6 +75,24 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
   const [searchQuery, setSearchQuery] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+
+  // Login / First-Run Setup Form State
+  const [loginPassword, setLoginPassword] = useState('');
+  const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
+  const [showLoginPwd, setShowLoginPwd] = useState(false);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  // Change Password Form State
+  const [currentPwd, setCurrentPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [confirmNewPwd, setConfirmNewPwd] = useState('');
+  const [showChangePwd, setShowChangePwd] = useState(false);
+  const [changePwdError, setChangePwdError] = useState('');
+  const [changePwdSubmitting, setChangePwdSubmitting] = useState(false);
+
+  // Reset Modal State
+  const [resetScope, setResetScope] = useState<'all' | 'drawing'>('all');
 
   const breadcrumbLabel = useMemo(() => {
     switch (activePage) {
@@ -111,6 +149,98 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
   const handleSelectNav = (page: ActivePage, league?: LeagueId) => {
     onNavigate(page, league);
     setMobileMenuOpen(false);
+  };
+
+  const openLoginModal = () => {
+    setLoginPassword('');
+    setSetupConfirmPassword('');
+    setAuthError('');
+    setLoginModalOpen(true);
+  };
+
+  const openChangePwdModal = () => {
+    setCurrentPwd('');
+    setNewPwd('');
+    setConfirmNewPwd('');
+    setChangePwdError('');
+    setProfileOpen(false);
+    setMobileMenuOpen(false);
+    setChangePasswordModalOpen(true);
+  };
+
+  const openResetModal = () => {
+    setProfileOpen(false);
+    setMobileMenuOpen(false);
+    if (!isAdmin) {
+      openLoginModal();
+      return;
+    }
+    setResetScope('all');
+    setResetModalOpen(true);
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    if (!loginPassword) {
+      setAuthError('Password wajib diisi.');
+      return;
+    }
+    if (needsAuthSetup) {
+      if (loginPassword.length < 4) {
+        setAuthError('Password Admin minimal 4 karakter.');
+        return;
+      }
+      if (loginPassword !== setupConfirmPassword) {
+        setAuthError('Konfirmasi password tidak cocok.');
+        return;
+      }
+    }
+
+    setAuthSubmitting(true);
+    const ok = needsAuthSetup
+      ? await setupAdminPassword(loginPassword)
+      : await loginWithPassword(loginPassword);
+    setAuthSubmitting(false);
+
+    if (!ok) {
+      setAuthError(
+        needsAuthSetup
+          ? 'Gagal menyimpan password awal Admin.'
+          : 'Password salah. Pastikan password Admin sudah benar.'
+      );
+    } else {
+      setLoginPassword('');
+      setSetupConfirmPassword('');
+    }
+  };
+
+  const handleChangePwdSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setChangePwdError('');
+    if (!currentPwd) {
+      setChangePwdError('Masukkan password saat ini.');
+      return;
+    }
+    if (newPwd.length < 4) {
+      setChangePwdError('Password baru minimal 4 karakter.');
+      return;
+    }
+    if (newPwd !== confirmNewPwd) {
+      setChangePwdError('Konfirmasi password baru tidak sama.');
+      return;
+    }
+
+    setChangePwdSubmitting(true);
+    const ok = await changeAdminPassword(currentPwd, newPwd);
+    setChangePwdSubmitting(false);
+    if (!ok) {
+      setChangePwdError('Password saat ini salah atau gagal menyimpan.');
+    } else {
+      setCurrentPwd('');
+      setNewPwd('');
+      setConfirmNewPwd('');
+    }
   };
 
   const renderSidebarContent = (isDrawer = false) => (
@@ -299,11 +429,38 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
             </button>
           </div>
         </div>
+
+        {/* Pengaturan Data & Reset Menu */}
+        {(!sidebarCollapsed || isDrawer) && (
+          <div>
+            <div className="px-3.5 mb-2.5 text-[11.5px] font-bold uppercase tracking-wider text-[#D6B4BB]">
+              Pengaturan Data
+            </div>
+            <div className="space-y-1.5">
+              <button
+                onClick={openResetModal}
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[11px] text-[14px] font-semibold text-[#FECDD3] bg-[#240B11] hover:bg-[#5C0A16] border border-[#521824] transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4 text-[#FCD34D] shrink-0" />
+                <span>Reset Data Awal</span>
+              </button>
+              {isAdmin && (
+                <button
+                  onClick={openChangePwdModal}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[11px] text-[14px] font-semibold text-[#E6CFD4] bg-[#1C0A0F] hover:bg-[#3A0C15] border border-[#4D1622] transition-colors cursor-pointer"
+                >
+                  <KeyRound className="w-4 h-4 text-[#FCD34D] shrink-0" />
+                  <span>Ubah Password Admin</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </nav>
 
       {/* Admin Status Footer */}
       <div className="p-3.5 border-t border-[#4D1622] shrink-0">
-        {(!sidebarCollapsed || isDrawer) ? (
+        {!sidebarCollapsed || isDrawer ? (
           <div className="rounded-xl bg-[#1A0B0F] p-3.5 border border-[#521824]">
             <div className="flex items-center gap-2.5 mb-3">
               <div
@@ -316,11 +473,11 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
                 {isAdmin ? <ShieldCheck className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
               </div>
               <div className="min-w-0">
-                <div className="text-[13px] font-bold text-white truncate">
+                <div className="text-[13.5px] font-bold text-white truncate">
                   {isAdmin ? 'Mode Admin Aktif' : 'Mode Penonton'}
                 </div>
                 <div className="text-[12px] text-[#D6B4BB] truncate">
-                  {isAdmin ? user?.email : 'Login untuk ubah & simpan'}
+                  {isAdmin ? 'Akses edit penuh aktif' : 'Masuk dengan password'}
                 </div>
               </div>
             </div>
@@ -334,7 +491,7 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
               </button>
             ) : (
               <button
-                onClick={() => setLoginModalOpen(true)}
+                onClick={openLoginModal}
                 className="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] text-white text-[13px] font-semibold hover:from-[#DC2645] hover:to-[#8B0F24] transition-colors flex items-center justify-center gap-2 cursor-pointer border border-[#FF6B81]/40"
               >
                 <LogIn className="w-4 h-4" />
@@ -344,7 +501,7 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
           </div>
         ) : (
           <button
-            onClick={() => (isAdmin ? logout() : setLoginModalOpen(true))}
+            onClick={() => (isAdmin ? logout() : openLoginModal())}
             className="w-full flex items-center justify-center p-2.5 rounded-lg bg-[#2B0A11] text-white hover:bg-[#6E0D1E] cursor-pointer border border-[#521824]"
             title={isAdmin ? 'Keluar Admin' : 'Login Admin'}
           >
@@ -360,7 +517,7 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
       {/* Desktop & Tablet Fixed Sidebar */}
       <aside
         className={`hidden md:block shrink-0 sticky top-0 h-screen transition-all duration-200 z-30 ${
-          sidebarCollapsed ? 'w-[78px]' : 'w-[260px]'
+          sidebarCollapsed ? 'w-[78px]' : 'w-[266px]'
         }`}
       >
         {renderSidebarContent(false)}
@@ -373,7 +530,7 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
             className="fixed inset-0 bg-black/70 backdrop-blur-[2px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-[275px] max-w-[84vw] h-full z-10 shadow-2xl">
+          <div className="relative w-[280px] max-w-[84vw] h-full z-10 shadow-2xl">
             {renderSidebarContent(true)}
           </div>
         </div>
@@ -382,8 +539,8 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Navigation Bar */}
-        <header className="h-[72px] bg-gradient-to-r from-[#2D0810] via-[#1B090D] to-[#11080A] border-b border-[#4D1622] px-4 md:px-7 flex items-center justify-between gap-4 sticky top-0 z-20">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="h-[74px] bg-gradient-to-r from-[#2D0810] via-[#1B090D] to-[#11080A] border-b border-[#4D1622] px-4 md:px-7 flex items-center justify-between gap-3 sticky top-0 z-20">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               onClick={() => setMobileMenuOpen(true)}
               className="md:hidden p-2 rounded-lg text-white hover:bg-[#4A0B17]"
@@ -400,6 +557,17 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
               <Menu className="w-5 h-5" />
             </button>
 
+            {canGoBack && (
+              <button
+                onClick={onGoBack}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#6E1A2A] bg-[#240B11] hover:bg-[#5C0A16] text-[13px] font-bold text-[#FCD34D] hover:text-white transition-colors cursor-pointer shrink-0"
+                title="Kembali ke halaman sebelumnya"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span className="hidden sm:inline">Kembali</span>
+              </button>
+            )}
+
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[12.5px] text-[#E6CFD4] whitespace-nowrap">
                 <span className="hidden sm:inline">PSSI Temanggung 2026</span>
@@ -413,7 +581,7 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
           </div>
 
           {/* Right: Search, Notifications, Primary Action / Profile */}
-          <div className="flex items-center gap-2.5 md:gap-3 shrink-0 relative">
+          <div className="flex items-center gap-2 md:gap-3 shrink-0 relative">
             <button
               onClick={() => {
                 setSearchOpen((v) => !v);
@@ -450,19 +618,19 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
                   setSearchOpen(false);
                   setNotifOpen(false);
                 }}
-                className="flex items-center gap-2 pl-2 pr-3.5 py-1.5 rounded-lg border border-[#6E1A2A] bg-[#2B0A11] hover:bg-[#4A0B17] transition-colors cursor-pointer"
+                className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-lg border border-[#6E1A2A] bg-[#2B0A11] hover:bg-[#4A0B17] transition-colors cursor-pointer"
               >
                 <div className="w-8 h-8 rounded-md bg-gradient-to-br from-[#C81E3A] to-[#6E0D1E] text-white text-[13px] font-bold flex items-center justify-center">
-                  {(user?.displayName || user?.email || 'A').charAt(0).toUpperCase()}
+                  A
                 </div>
-                <span className="hidden sm:inline text-[14px] font-semibold text-white max-w-[130px] truncate">
+                <span className="hidden sm:inline text-[14px] font-semibold text-white">
                   Admin
                 </span>
                 <ChevronDown className="w-4 h-4 text-[#E6CFD4]" />
               </button>
             ) : (
               <button
-                onClick={() => setLoginModalOpen(true)}
+                onClick={openLoginModal}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] hover:from-[#DC2645] hover:to-[#8B0F24] text-white text-[14px] font-semibold transition-colors whitespace-nowrap cursor-pointer border border-[#FF6B81]/40"
               >
                 <LogIn className="w-4 h-4" />
@@ -579,7 +747,7 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
                 </div>
                 {activities.length === 0 ? (
                   <p className="text-[13px] text-[#D6B4BB] py-4 text-center">
-                    Belum ada perubahan tersimpan di database.
+                    Belum ada riwayat perubahan terbaru.
                   </p>
                 ) : (
                   <div className="space-y-2 max-h-[260px] overflow-y-auto custom-scrollbar">
@@ -594,21 +762,33 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
               </div>
             )}
 
-            {/* Profile Dropdown */}
+            {/* Admin Profile Dropdown */}
             {profileOpen && isAdmin && (
-              <div className="absolute right-0 top-13 w-[260px] bg-[#190E12] rounded-2xl border border-[#5C1A28] shadow-2xl p-3.5 z-40">
-                <div className="px-2 py-2 border-b border-[#4D1622] mb-2">
-                  <div className="text-[14px] font-bold text-white truncate">
-                    {user?.displayName || 'Administrator PSSI'}
-                  </div>
-                  <div className="text-[12.5px] text-[#D6B4BB] truncate">{user?.email}</div>
+              <div className="absolute right-0 top-13 w-[260px] bg-[#190E12] rounded-2xl border border-[#5C1A28] shadow-2xl p-3.5 z-40 space-y-1.5">
+                <div className="px-2 py-2 border-b border-[#4D1622] mb-1.5">
+                  <div className="text-[14px] font-bold text-white">Administrator PSSI</div>
+                  <div className="text-[12px] text-[#34D399] font-semibold">Sesi Admin Aktif</div>
                 </div>
+                <button
+                  onClick={openChangePwdModal}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13.5px] font-semibold text-white hover:bg-[#3A0C15] transition-colors cursor-pointer"
+                >
+                  <KeyRound className="w-4 h-4 text-[#FCD34D]" />
+                  Ubah Password Admin
+                </button>
+                <button
+                  onClick={openResetModal}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13.5px] font-semibold text-[#FDE68A] hover:bg-[#3A0C15] transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4 text-[#F59E0B]" />
+                  Reset Data Awal
+                </button>
                 <button
                   onClick={() => {
                     setProfileOpen(false);
                     logout();
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-[13.5px] font-semibold text-[#FF8599] hover:bg-[#4A0B17] transition-colors cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13.5px] font-semibold text-[#FF8599] hover:bg-[#4A0B17] transition-colors cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
                   Keluar Admin
@@ -622,7 +802,7 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
         {isSyncing && (
           <div className="bg-gradient-to-r from-[#6E0D1E] to-[#2B070E] border-b border-[#9E142C] px-6 py-2.5 text-[13.5px] font-semibold text-white flex items-center gap-2.5">
             <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            Menyimpan perubahan ke database cloud...
+            Menyimpan perubahan ke database...
           </div>
         )}
 
@@ -632,18 +812,18 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
         </main>
       </div>
 
-      {/* Admin Login Modal */}
+      {/* Admin Password Login / First-Run Setup Modal (No Google Login) */}
       {loginModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]">
-          <div className="bg-[#190E12] rounded-2xl border border-[#6E1A2A] shadow-2xl w-full max-w-[450px] p-6">
+          <div className="bg-[#190E12] rounded-2xl border border-[#6E1A2A] shadow-2xl w-full max-w-[440px] p-6">
             <div className="flex items-start justify-between mb-4">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#C81E3A] to-[#4A0814] text-white flex items-center justify-center border border-[#FF6B81]/40">
-                  <ShieldCheck className="w-6 h-6" />
+                  <KeyRound className="w-6 h-6" />
                 </div>
                 <div>
                   <h3 className="font-heading text-[18px] font-bold text-white">
-                    Login Admin Turnamen
+                    {needsAuthSetup ? 'Aktifkan Password Admin' : 'Login Admin Turnamen'}
                   </h3>
                   <p className="text-[13px] text-[#FCD34D]">PSSI Kabupaten Temanggung 2026</p>
                 </div>
@@ -656,30 +836,290 @@ export const Layout: React.FC<LayoutProps> = ({ activePage, onNavigate, children
               </button>
             </div>
 
-            <p className="text-[14.5px] text-[#F3DCE0] leading-relaxed mb-5">
-              Masuk dengan akun Google Admin untuk mengelola peserta, melakukan drawing undian,
-              mengubah bagan, serta memperbarui jadwal dan skor secara real-time di semua perangkat.
+            <p className="text-[14px] text-[#E6CFD4] leading-relaxed mb-5">
+              {needsAuthSetup
+                ? 'Buat password Admin pertama untuk mengelola peserta, drawing undian, bagan, serta jadwal pertandingan. Anda dapat mengubah password kapan saja setelah masuk.'
+                : 'Masukkan password Admin untuk mengelola peserta, drawing undian, bagan, serta jadwal & skor pertandingan.'}
             </p>
 
-            {user && !isAdmin && (
-              <div className="mb-4 p-3.5 rounded-xl bg-[#4A0B17] border border-[#C81E3A] text-[13px] text-white">
-                Anda login sebagai <strong>{user.email}</strong>, namun akun ini belum terdaftar sebagai Admin edit.
+            <form onSubmit={handleAuthSubmit} className="space-y-4">
+              <div>
+                <label className="block text-[13.5px] font-semibold text-white mb-1.5">
+                  {needsAuthSetup ? 'Password Admin Baru (min. 4 karakter)' : 'Password Admin'}
+                </label>
+                <div className="relative">
+                  <input
+                    autoFocus
+                    type={showLoginPwd ? 'text' : 'password'}
+                    value={loginPassword}
+                    onChange={(e) => {
+                      setLoginPassword(e.target.value);
+                      setAuthError('');
+                    }}
+                    placeholder={needsAuthSetup ? 'Buat password awal Admin...' : 'Masukkan password Admin...'}
+                    className="w-full h-12 pl-4 pr-12 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[15px] text-white placeholder-[#B89AA0] focus:outline-none focus:border-[#E11D48]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPwd((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-[#D6B4BB] hover:text-white cursor-pointer"
+                    aria-label="Tampilkan password"
+                  >
+                    {showLoginPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
-            )}
 
-            <div className="flex flex-col gap-2.5">
+              {needsAuthSetup && (
+                <div>
+                  <label className="block text-[13.5px] font-semibold text-white mb-1.5">
+                    Konfirmasi Password Admin
+                  </label>
+                  <input
+                    type={showLoginPwd ? 'text' : 'password'}
+                    value={setupConfirmPassword}
+                    onChange={(e) => {
+                      setSetupConfirmPassword(e.target.value);
+                      setAuthError('');
+                    }}
+                    placeholder="Ulangi password baru..."
+                    className="w-full h-12 px-4 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[15px] text-white placeholder-[#B89AA0] focus:outline-none focus:border-[#E11D48]"
+                  />
+                </div>
+              )}
+
+              {authError && (
+                <div className="p-3 rounded-xl bg-[#4A0B17] border border-[#C81E3A] text-[13px] font-semibold text-[#FECDD3]">
+                  {authError}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2.5 pt-1">
+                <button
+                  type="submit"
+                  disabled={authSubmitting}
+                  className="w-full h-12 rounded-xl bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] hover:from-[#DC2645] hover:to-[#8B0F24] text-white text-[15px] font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer border border-[#FF6B81]/40 disabled:opacity-60"
+                >
+                  <LogIn className="w-4 h-4" />
+                  {authSubmitting
+                    ? 'Memverifikasi...'
+                    : needsAuthSetup
+                    ? 'Simpan Password & Masuk Admin'
+                    : 'Masuk sebagai Admin'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLoginModalOpen(false)}
+                  className="w-full h-11 rounded-xl border border-[#521824] bg-[#240B11] hover:bg-[#3A0C15] text-white text-[14px] font-medium transition-colors cursor-pointer"
+                >
+                  Lanjutkan sebagai Penonton
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Change Password Modal */}
+      {changePasswordModalOpen && isAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]">
+          <div className="bg-[#190E12] rounded-2xl border border-[#6E1A2A] shadow-2xl w-full max-w-[440px] p-6">
+            <div className="flex items-start justify-between mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-[#3D2607] text-[#FCD34D] flex items-center justify-center border border-[#F59E0B]/40">
+                  <KeyRound className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="font-heading text-[18px] font-bold text-white">
+                    Ubah Password Admin
+                  </h3>
+                  <p className="text-[13px] text-[#E6CFD4]">Perbarui keamanan akses Admin</p>
+                </div>
+              </div>
               <button
-                onClick={loginWithGoogle}
-                className="w-full h-12 rounded-xl bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] hover:from-[#DC2645] hover:to-[#8B0F24] text-white text-[14.5px] font-semibold flex items-center justify-center gap-2.5 transition-colors cursor-pointer border border-[#FF6B81]/40"
+                onClick={() => setChangePasswordModalOpen(false)}
+                className="p-1.5 rounded-lg text-[#D6B4BB] hover:bg-[#3A0C15] cursor-pointer"
               >
-                <LogIn className="w-4 h-4" />
-                Masuk dengan Akun Google
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleChangePwdSubmit} className="space-y-4">
+              <div>
+                <label className="block text-[13.5px] font-semibold text-white mb-1.5">
+                  Password Saat Ini
+                </label>
+                <div className="relative">
+                  <input
+                    autoFocus
+                    type={showChangePwd ? 'text' : 'password'}
+                    value={currentPwd}
+                    onChange={(e) => {
+                      setCurrentPwd(e.target.value);
+                      setChangePwdError('');
+                    }}
+                    placeholder="Masukkan password saat ini..."
+                    className="w-full h-11 pl-4 pr-11 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[14.5px] text-white focus:outline-none focus:border-[#E11D48]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowChangePwd((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#D6B4BB] hover:text-white cursor-pointer"
+                  >
+                    {showChangePwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[13.5px] font-semibold text-white mb-1.5">
+                  Password Baru
+                </label>
+                <input
+                  type={showChangePwd ? 'text' : 'password'}
+                  value={newPwd}
+                  onChange={(e) => {
+                    setNewPwd(e.target.value);
+                    setChangePwdError('');
+                  }}
+                  placeholder="Minimal 4 karakter..."
+                  className="w-full h-11 px-4 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[14.5px] text-white focus:outline-none focus:border-[#E11D48]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[13.5px] font-semibold text-white mb-1.5">
+                  Konfirmasi Password Baru
+                </label>
+                <input
+                  type={showChangePwd ? 'text' : 'password'}
+                  value={confirmNewPwd}
+                  onChange={(e) => {
+                    setConfirmNewPwd(e.target.value);
+                    setChangePwdError('');
+                  }}
+                  placeholder="Ketik ulang password baru..."
+                  className="w-full h-11 px-4 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[14.5px] text-white focus:outline-none focus:border-[#E11D48]"
+                />
+              </div>
+
+              {changePwdError && (
+                <div className="p-3 rounded-xl bg-[#4A0B17] border border-[#C81E3A] text-[13px] font-semibold text-[#FECDD3]">
+                  {changePwdError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setChangePasswordModalOpen(false)}
+                  className="h-11 px-4 rounded-xl border border-[#5C1A28] bg-[#240B11] hover:bg-[#3A0C15] text-[14px] font-semibold text-white cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={changePwdSubmitting}
+                  className="h-11 px-5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#11080A] text-[14px] font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {changePwdSubmitting ? 'Menyimpan...' : 'Simpan Password Baru'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Reset Data Awal Modal */}
+      {resetModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]">
+          <div className="bg-[#190E12] rounded-2xl border border-[#6E1A2A] shadow-2xl w-full max-w-[470px] p-6">
+            <div className="flex items-start justify-between mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-[#4A0B17] text-[#FCD34D] flex items-center justify-center border border-[#C81E3A]">
+                  <RotateCcw className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="font-heading text-[18px] font-bold text-white">
+                    Reset Data Awal Turnamen
+                  </h3>
+                  <p className="text-[13px] text-[#E6CFD4]">Kembalikan ke pengaturan awal 2026</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setResetModalOpen(false)}
+                className="p-1.5 rounded-lg text-[#D6B4BB] hover:bg-[#3A0C15] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 mb-5">
+              <label
+                className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors ${
+                  resetScope === 'all'
+                    ? 'bg-[#3D0916] border-[#E11D48]'
+                    : 'bg-[#12080B] border-[#4D1622] hover:border-[#6E1A2A]'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="resetScope"
+                  checked={resetScope === 'all'}
+                  onChange={() => setResetScope('all')}
+                  className="mt-1 accent-[#E11D48]"
+                />
+                <div>
+                  <div className="text-[14.5px] font-bold text-white">
+                    Reset Semua ke Data Awal (Penuh)
+                  </div>
+                  <p className="text-[13px] text-[#E6CFD4] mt-0.5">
+                    Mengembalikan 52 peserta &amp; nomor urut awal (1–16/20), 8 lapangan resmi,
+                    49 jadwal pertandingan, dan mengosongkan hasil drawing serta skor.
+                  </p>
+                </div>
+              </label>
+
+              <label
+                className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors ${
+                  resetScope === 'drawing'
+                    ? 'bg-[#3D0916] border-[#E11D48]'
+                    : 'bg-[#12080B] border-[#4D1622] hover:border-[#6E1A2A]'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="resetScope"
+                  checked={resetScope === 'drawing'}
+                  onChange={() => setResetScope('drawing')}
+                  className="mt-1 accent-[#E11D48]"
+                />
+                <div>
+                  <div className="text-[14.5px] font-bold text-white">
+                    Reset Hasil Drawing &amp; Skor Saja
+                  </div>
+                  <p className="text-[13px] text-[#E6CFD4] mt-0.5">
+                    Daftar nama tim, nomor urut peserta, lapangan, dan tanggal tetap dipertahankan,
+                    hanya nomor undian slot &amp; skor yang direset.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setResetModalOpen(false)}
+                className="h-11 px-4 rounded-xl border border-[#5C1A28] bg-[#240B11] hover:bg-[#3A0C15] text-[14px] font-semibold text-white cursor-pointer"
+              >
+                Batal
               </button>
               <button
-                onClick={() => setLoginModalOpen(false)}
-                className="w-full h-11 rounded-xl border border-[#521824] bg-[#240B11] hover:bg-[#3A0C15] text-white text-[14px] font-medium transition-colors cursor-pointer"
+                type="button"
+                onClick={() => resetTournamentData(resetScope)}
+                className="h-11 px-5 rounded-xl bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] hover:from-[#DC2645] hover:to-[#8B0F24] text-white text-[14px] font-bold cursor-pointer border border-[#FF6B81]/40"
               >
-                Lanjutkan sebagai Penonton
+                Kembalikan Data Sekarang
               </button>
             </div>
           </div>

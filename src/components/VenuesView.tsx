@@ -1,9 +1,25 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, Edit2, MapPin, Plus, Search, Trash2, X } from 'lucide-react';
-import { Venue } from '../types/tournament';
+import {
+  ArrowUpRight,
+  Calendar,
+  Clock,
+  Edit2,
+  MapPin,
+  Plus,
+  Search,
+  Trash2,
+  Trophy,
+  X,
+} from 'lucide-react';
+import { LeagueId, Match, Venue } from '../types/tournament';
 import { useTournamentStore } from '../hooks/useTournamentStore';
+import { LEAGUE_CONFIGS, formatIndonesianDate } from '../data/seedData';
 
-export const VenuesView: React.FC = () => {
+interface VenuesViewProps {
+  onOpenVenueSchedule?: (venueId: string) => void;
+}
+
+export const VenuesView: React.FC<VenuesViewProps> = ({ onOpenVenueSchedule }) => {
   const { venues, matches, isAdmin, setLoginModalOpen, addVenue, updateVenue, deleteVenue } =
     useTournamentStore();
 
@@ -16,14 +32,34 @@ export const VenuesView: React.FC = () => {
   const [formError, setFormError] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<Venue | null>(null);
+  const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
 
-  const matchCountByVenue = useMemo(() => {
-    const counts = new Map<string, number>();
+  const matchesByVenue = useMemo(() => {
+    const map = new Map<string, Match[]>();
+    venues.forEach((v) => map.set(v.id, []));
     matches.forEach((m) => {
-      counts.set(m.venueId, (counts.get(m.venueId) || 0) + 1);
+      const targetVenue =
+        venues.find((v) => v.id === m.venueId) ??
+        venues.find((v) => v.name.toLowerCase() === m.venueName.toLowerCase());
+      if (targetVenue) {
+        const list = map.get(targetVenue.id) || [];
+        list.push(m);
+        map.set(targetVenue.id, list);
+      }
     });
-    return counts;
-  }, [matches]);
+    map.forEach((list) => {
+      list.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
+    });
+    return map;
+  }, [venues, matches]);
+
+  const totalAssignedMatches = useMemo(() => {
+    let sum = 0;
+    matchesByVenue.forEach((list) => {
+      sum += list.length;
+    });
+    return sum;
+  }, [matchesByVenue]);
 
   const filteredVenues = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -79,16 +115,20 @@ export const VenuesView: React.FC = () => {
     setDeleteTarget(null);
   };
 
+  const detailMatches = detailVenue ? matchesByVenue.get(detailVenue.id) || [] : [];
+
   return (
     <div className="space-y-6">
       {/* Header Toolbar */}
-      <div className="bg-gradient-to-r from-[#2E0A12] via-[#1B090D] to-[#12080A] rounded-2xl border border-[#5C1A28] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-gradient-to-r from-[#2E0A12] via-[#1B090D] to-[#12080A] rounded-2xl border border-[#5C1A28] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="font-heading text-[22px] font-bold text-white">
             Lapangan Pertandingan Kabupaten Temanggung
           </h2>
           <p className="text-[14px] text-[#E6CFD4] mt-0.5">
-            Daftar {venues.length} lapangan resmi yang digunakan untuk Liga 1, Liga 2, dan Liga 3 Tahun 2026.
+            Daftar {venues.length} lapangan resmi yang tersinkron langsung dengan{' '}
+            <strong className="text-[#FCD34D] tabular-nums">{totalAssignedMatches}</strong>{' '}
+            pertandingan pada menu Jadwal Pertandingan.
           </p>
         </div>
 
@@ -115,8 +155,14 @@ export const VenuesView: React.FC = () => {
       {/* Venue Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {filteredVenues.map((venue, idx) => {
-          const scheduledCount = matchCountByVenue.get(venue.id) || 0;
+          const venueMatches = matchesByVenue.get(venue.id) || [];
+          const scheduledCount = venueMatches.length;
           const isActive = venue.status === 'active';
+          const perLeague = (['liga1', 'liga2', 'liga3'] as LeagueId[]).map((lid) => ({
+            lid,
+            count: venueMatches.filter((m) => m.leagueId === lid).length,
+          }));
+
           return (
             <div
               key={venue.id}
@@ -138,20 +184,48 @@ export const VenuesView: React.FC = () => {
                   </span>
                 </div>
 
-                <h3 className="font-heading text-[17.5px] font-bold text-white mb-1.5">
+                <h3 className="font-heading text-[18px] font-bold text-white mb-1.5">
                   {venue.name}
                 </h3>
-                <div className="flex items-center gap-1.5 text-[13.5px] text-[#E6CFD4] mb-4">
+                <div className="flex items-center gap-1.5 text-[13.5px] text-[#E6CFD4] mb-3">
                   <MapPin className="w-4 h-4 text-[#FF6B81]" />
                   <span>Kec. {venue.district || 'Temanggung'}</span>
                 </div>
+
+                {/* Per-League Sync Breakdown */}
+                <div className="flex flex-wrap gap-1.5 mb-4">
+                  {perLeague.map(({ lid, count }) => {
+                    if (count === 0) return null;
+                    const lc = LEAGUE_CONFIGS[lid];
+                    return (
+                      <span
+                        key={lid}
+                        className="px-2 py-0.5 rounded-md text-[11.5px] font-bold tabular-nums"
+                        style={{
+                          backgroundColor: lc.softBgHex,
+                          color: lc.textHex,
+                          border: `1px solid ${lc.borderHex}`,
+                        }}
+                      >
+                        {lc.shortName}: {count}
+                      </span>
+                    );
+                  })}
+                  {scheduledCount === 0 && (
+                    <span className="text-[12px] text-[#B89AA0]">Belum ada jadwal</span>
+                  )}
+                </div>
               </div>
 
-              <div className="pt-3 border-t border-[#4D1622] flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[13.5px] text-white font-semibold tabular-nums">
+              <div className="pt-3 border-t border-[#4D1622] flex items-center justify-between gap-2">
+                <button
+                  onClick={() => setDetailVenue(venue)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#2B0A12] hover:bg-[#5C0A16] border border-[#6E1A2A] text-[13px] text-white font-bold tabular-nums transition-colors cursor-pointer"
+                  title="Lihat rincian pertandingan di lapangan ini"
+                >
                   <Calendar className="w-4 h-4 text-[#FCD34D]" />
-                  {scheduledCount} Pertandingan
-                </span>
+                  <span>{scheduledCount} Pertandingan</span>
+                </button>
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={() => openEditModal(venue)}
@@ -179,6 +253,106 @@ export const VenuesView: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Venue Match Schedule Breakdown Modal */}
+      {detailVenue && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]">
+          <div className="bg-[#190E12] rounded-2xl border border-[#6E1A2A] shadow-2xl w-full max-w-[680px] max-h-[88vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 bg-gradient-to-r from-[#6E0D1E] via-[#3A0812] to-[#190E12] border-b border-[#6E1A2A] flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-heading text-[18px] font-bold text-white">
+                  Jadwal di {detailVenue.name}
+                </h3>
+                <p className="text-[13px] text-[#FCD34D] tabular-nums">
+                  Kec. {detailVenue.district || 'Temanggung'} · {detailMatches.length} Pertandingan Tersinkron
+                </p>
+              </div>
+              <button
+                onClick={() => setDetailVenue(null)}
+                className="p-1.5 rounded-lg text-[#E6CFD4] hover:bg-[#4A0B17] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-2.5 custom-scrollbar flex-1">
+              {detailMatches.length === 0 ? (
+                <div className="py-10 text-center text-[#D6B4BB]">
+                  <Trophy className="w-9 h-9 mx-auto mb-2 opacity-50" />
+                  Belum ada pertandingan yang dijadwalkan di lapangan ini.
+                </div>
+              ) : (
+                detailMatches.map((m) => {
+                  const lc = LEAGUE_CONFIGS[m.leagueId];
+                  const hasScore = m.homeScore !== null && m.awayScore !== null;
+                  return (
+                    <div
+                      key={m.id}
+                      className="p-3.5 rounded-xl bg-[#12080A] border border-[#4D1622] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <span
+                            className="px-2.5 py-0.5 rounded-full text-[11.5px] font-bold"
+                            style={{
+                              backgroundColor: lc.softBgHex,
+                              color: lc.textHex,
+                              border: `1px solid ${lc.borderHex}`,
+                            }}
+                          >
+                            {lc.shortName}
+                          </span>
+                          <span className="text-[13px] font-bold text-[#FCD34D]">
+                            {m.roundLabel} ({m.matchCode})
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[12.5px] text-[#E6CFD4] tabular-nums">
+                            <Clock className="w-3.5 h-3.5 text-[#FF6B81]" />
+                            {formatIndonesianDate(m.date)} · {m.time} WIB
+                          </span>
+                        </div>
+                        <div className="text-[14.5px] font-bold text-white truncate">
+                          {m.homeTeamName}{' '}
+                          <span className="text-[#FCD34D] font-normal">vs</span>{' '}
+                          {m.awayTeamName}
+                        </div>
+                      </div>
+                      <div className="shrink-0">
+                        <span className="inline-block px-3 py-1 rounded-lg bg-[#240B11] border border-[#6E1A2A] font-mono text-[13.5px] font-bold text-white tabular-nums">
+                          {hasScore ? `${m.homeScore} - ${m.awayScore}` : 'Terjadwal'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="px-6 py-4 border-t border-[#4D1622] flex items-center justify-between gap-3 bg-[#14090C]">
+              <button
+                type="button"
+                onClick={() => setDetailVenue(null)}
+                className="h-10 px-4 rounded-lg border border-[#5C1A28] bg-[#240B11] hover:bg-[#3A0C15] text-[13.5px] font-semibold text-white cursor-pointer"
+              >
+                Tutup
+              </button>
+              {onOpenVenueSchedule && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const vid = detailVenue.id;
+                    setDetailVenue(null);
+                    onOpenVenueSchedule(vid);
+                  }}
+                  className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] hover:from-[#DC2645] hover:to-[#8B0F24] text-white text-[13.5px] font-bold cursor-pointer border border-[#FF6B81]/40"
+                >
+                  <span>Kelola di Jadwal Pertandingan</span>
+                  <ArrowUpRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Venue Modal */}
       {modalOpen && (
@@ -270,7 +444,7 @@ export const VenuesView: React.FC = () => {
               Hapus Lapangan?
             </h3>
             <p className="text-[14.5px] text-[#E6CFD4] mb-5">
-              Lapangan <strong className="text-white">{deleteTarget.name}</strong> akan dihapus dari daftar venue.
+              Lapangan <strong className="text-white">{deleteTarget.name}</strong> akan dihapus dan jadwal yang menggunakan lapangan ini akan dialihkan otomatis ke lapangan aktif lain.
             </p>
             <div className="flex items-center justify-end gap-2.5">
               <button

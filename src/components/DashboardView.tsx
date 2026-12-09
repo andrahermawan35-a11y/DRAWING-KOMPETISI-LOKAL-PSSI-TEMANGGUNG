@@ -4,9 +4,9 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
-  Database,
   GitBranch,
   MapPin,
+  RotateCcw,
   Shuffle,
   Trophy,
   Users,
@@ -26,8 +26,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     matches,
     activities,
     isAdmin,
-    isSeededInDb,
-    syncSeedToFirestore,
+    setResetModalOpen,
     loadingData,
   } = useTournamentStore();
 
@@ -86,29 +85,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-6">
-      {isAdmin && !isSeededInDb && (
-        <div className="bg-gradient-to-r from-[#7A0E22] to-[#2B070E] border border-[#D43F57] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#0B0708] text-[#FCD34D] flex items-center justify-center shrink-0 border border-[#F59E0B]/40">
-              <Database className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-[15px] font-bold text-white">
-                Database Cloud Siap Disinkronkan
-              </div>
-              <div className="text-[13.5px] text-[#F3DCE0]">
-                Simpan data awal 52 tim, 8 lapangan, dan 49 jadwal pertandingan ke database agar tersimpan lintas perangkat.
-              </div>
-            </div>
-          </div>
-          <button
-            onClick={syncSeedToFirestore}
-            className="px-4 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#11080A] text-[14px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Simpan Data Awal ke Database
-          </button>
-        </div>
-      )}
 
       {/* 1. HERO SECTION (Dominant Maroon-to-Black Gradient + Football SVG Graphics) */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#8F1126] via-[#4A0814] to-[#0D0709] border border-[#9E142C]/60 text-white p-6 md:p-9 shadow-xl">
@@ -162,6 +138,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <Calendar className="w-4 h-4" />
               Lihat Jadwal Pertandingan
             </button>
+            {isAdmin && (
+              <button
+                onClick={() => setResetModalOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[#2E0A12]/90 hover:bg-[#5C0A16] text-[#FECDD3] border border-[#FF6B81]/40 text-[14px] font-semibold transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4 text-[#FCD34D]" />
+                Reset Data Awal
+              </button>
+            )}
           </div>
         </div>
       </section>

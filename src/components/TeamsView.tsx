@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Edit2,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   Users,
@@ -17,7 +18,15 @@ interface TeamsViewProps {
 }
 
 export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }) => {
-  const { teams, isAdmin, setLoginModalOpen, addTeam, updateTeam, deleteTeam } = useTournamentStore();
+  const {
+    teams,
+    isAdmin,
+    setLoginModalOpen,
+    setResetModalOpen,
+    addTeam,
+    updateTeam,
+    deleteTeam,
+  } = useTournamentStore();
 
   const [search, setSearch] = useState('');
   const [drawFilter, setDrawFilter] = useState<'all' | 'drawn' | 'undrawn'>('all');
@@ -29,7 +38,7 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
   const [teamName, setTeamName] = useState('');
   const [shortCode, setShortCode] = useState('');
-  const [seedOrder, setSeedOrder] = useState<number>(1);
+  const [seedOrderInput, setSeedOrderInput] = useState<string>('1');
   const [formError, setFormError] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null);
@@ -69,7 +78,7 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }
     setEditingTeam(null);
     setTeamName('');
     setShortCode('');
-    setSeedOrder(leagueTeams.length + 1);
+    setSeedOrderInput(String(leagueTeams.length + 1));
     setFormError('');
     setModalOpen(true);
   };
@@ -82,7 +91,7 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }
     setEditingTeam(team);
     setTeamName(team.name);
     setShortCode(team.shortCode);
-    setSeedOrder(team.seedNumber);
+    setSeedOrderInput(String(team.seedNumber));
     setFormError('');
     setModalOpen(true);
   };
@@ -101,10 +110,15 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }
     const code = (shortCode.trim() || makeShortCode(clean)).toUpperCase().slice(0, 10);
 
     if (editingTeam) {
+      const parsedOrder = parseInt(seedOrderInput.trim(), 10);
+      if (isNaN(parsedOrder) || parsedOrder < 1 || parsedOrder > leagueTeams.length) {
+        setFormError(`Nomor urut harus berupa angka 1 sampai ${leagueTeams.length}.`);
+        return;
+      }
       await updateTeam(editingTeam.id, {
         name: clean,
         shortCode: code,
-        seedNumber: seedOrder,
+        seedNumber: parsedOrder,
       });
     } else {
       await addTeam(leagueId, clean, code);
@@ -199,13 +213,29 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }
             </select>
           </div>
 
-          <button
-            onClick={openAddModal}
-            className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] hover:from-[#DC2645] hover:to-[#8B0F24] text-white text-[14px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border border-[#FF6B81]/40"
-          >
-            <Plus className="w-4 h-4" />
-            Tambah Tim
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => {
+                if (!isAdmin) {
+                  setLoginModalOpen(true);
+                  return;
+                }
+                setResetModalOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg border border-[#5C1A28] bg-[#240B11] hover:bg-[#4A0B17] text-[#FCD34D] hover:text-white text-[13.5px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Reset Data Awal
+            </button>
+
+            <button
+              onClick={openAddModal}
+              className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] hover:from-[#DC2645] hover:to-[#8B0F24] text-white text-[14px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border border-[#FF6B81]/40"
+            >
+              <Plus className="w-4 h-4" />
+              Tambah Tim
+            </button>
+          </div>
         </div>
 
         {/* Responsive Table */}
@@ -348,28 +378,40 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }
               {editingTeam && (
                 <div>
                   <label className="block text-[13.5px] font-semibold text-[#FCD34D] mb-1.5">
-                    Nomor Urut Dalam Daftar
+                    Nomor Urut Dalam Daftar (Ketik Manual 1 – {leagueTeams.length})
                   </label>
-                  <select
-                    value={seedOrder}
-                    onChange={(e) => setSeedOrder(Number(e.target.value))}
-                    className="w-full h-11 px-3.5 rounded-lg border border-[#5C1A28] bg-[#0B0708] text-[14.5px] font-bold text-white tabular-nums focus:outline-none focus:border-[#E11D48]"
-                  >
-                    {Array.from({ length: leagueTeams.length }, (_, i) => i + 1).map((num) => {
-                      const currentOccupant = leagueTeams.find((t) => t.seedNumber === num);
+                  <input
+                    type="number"
+                    min={1}
+                    max={leagueTeams.length}
+                    value={seedOrderInput}
+                    onChange={(e) => {
+                      setSeedOrderInput(e.target.value);
+                      setFormError('');
+                    }}
+                    placeholder={`1 - ${leagueTeams.length}`}
+                    className="w-full h-11 px-3.5 rounded-lg border border-[#5C1A28] bg-[#0B0708] text-[16px] font-mono font-bold text-white tabular-nums focus:outline-none focus:border-[#E11D48]"
+                  />
+                  {(() => {
+                    const num = parseInt(seedOrderInput.trim(), 10);
+                    const occupant =
+                      !isNaN(num) && num >= 1 && num <= leagueTeams.length
+                        ? leagueTeams.find((t) => t.seedNumber === num)
+                        : null;
+                    if (occupant && occupant.id !== editingTeam.id) {
                       return (
-                        <option key={num} value={num}>
-                          Urutan #{num}
-                          {currentOccupant && currentOccupant.id !== editingTeam.id
-                            ? ` (geser ${currentOccupant.name} ke #${num + 1 <= leagueTeams.length ? num + 1 : num})`
-                            : ' (posisi saat ini)'}
-                        </option>
+                        <p className="text-[12.5px] text-[#FDE68A] mt-1.5">
+                          Langsung menempati urutan <strong>#{num}</strong> menggantikan{' '}
+                          <strong>{occupant.name}</strong> (otomatis bergeser ke #{num + 1} dan seterusnya).
+                        </p>
                       );
-                    })}
-                  </select>
-                  <p className="text-[12px] text-[#D6B4BB] mt-1">
-                    Mengubah nomor urut akan otomatis menggeser tim lainnya ke urutan berikutnya.
-                  </p>
+                    }
+                    return (
+                      <p className="text-[12.5px] text-[#D6B4BB] mt-1.5">
+                        Ketik angka nomor urut yang diinginkan; urutan tim lain akan otomatis menyesuaikan.
+                      </p>
+                    );
+                  })()}
                 </div>
               )}
 
