@@ -27,6 +27,50 @@ interface TournamentStatePayload {
   matches: Match[];
   meta: TournamentMeta;
   activities: ActivityLog[];
+  storagePersistent?: boolean;
+  storageMode?: string;
+  isModified?: boolean;
+}
+
+const PUBLIC_SNAPSHOT_KEY = 'pssi_tmg_public_snapshot_v1';
+
+function readPublicSnapshot(): TournamentStatePayload | null {
+  try {
+    const raw = window.localStorage.getItem(PUBLIC_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as TournamentStatePayload;
+    if (Array.isArray(parsed?.teams) && Array.isArray(parsed?.venues) && Array.isArray(parsed?.matches)) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage read issues
+  }
+  return null;
+}
+
+function writePublicSnapshot(data: TournamentStatePayload): void {
+  try {
+    window.localStorage.setItem(
+      PUBLIC_SNAPSHOT_KEY,
+      JSON.stringify({
+        teams: data.teams,
+        venues: data.venues,
+        matches: data.matches,
+        meta: data.meta,
+        activities: data.activities || [],
+      })
+    );
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+function clearPublicSnapshot(): void {
+  try {
+    window.localStorage.removeItem(PUBLIC_SNAPSHOT_KEY);
+  } catch {
+    // Ignore
+  }
 }
 
 interface AuthStatusPayload {
@@ -128,13 +172,35 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const applyServerState = useCallback((data: TournamentStatePayload) => {
-    setDbTeams(data.teams);
-    setDbVenues(data.venues);
-    setDbMatches(data.matches);
-    setDbMeta(data.meta);
-    setActivities(data.activities || []);
-  }, []);
+  const [storagePersistent, setStoragePersistent] = useState(true);
+  const storagePersistentRef = useRef(true);
+  storagePersistentRef.current = storagePersistent;
+  const ephemeralNeedsHydrateRef = useRef(false);
+
+  const applyServerState = useCallback(
+    (data: TournamentStatePayload, saveSnapshot = false) => {
+      if (typeof data.storagePersistent === 'boolean') {
+        setStoragePersistent(data.storagePersistent);
+        storagePersistentRef.current = data.storagePersistent;
+      }
+      setDbTeams(data.teams);
+      setDbVenues(data.venues);
+      setDbMatches(data.matches);
+      setDbMeta(data.meta);
+      setActivities(data.activities || []);
+
+      if (data.storagePersistent === false) {
+        if (saveSnapshot) {
+          writePublicSnapshot(data);
+          ephemeralNeedsHydrateRef.current = false;
+        }
+      } else if (data.storagePersistent === true) {
+        clearPublicSnapshot();
+        ephemeralNeedsHydrateRef.current = false;
+      }
+    },
+    []
+  );
 
   const refreshAuthStatus = useCallback(async () => {
     try {
@@ -144,11 +210,13 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
       const res = await fetch('/api/auth/status', { headers });
       if (res.ok) {
-        const status = (await res.json()) as AuthStatusPayload;
-        setNeedsAuthSetup(status.needsSetup);
-        setEnvConfigured(status.envConfigured);
-        if (!status.authenticated && tokenRef.current) {
-          setAdminToken(null);
+        const status = (await res.json().catch(() => null)) as AuthStatusPayload | null;
+        if (status) {
+          setNeedsAuthSetup(status.needsSetup);
+          setEnvConfigured(status.envConfigured);
+          if (!status.authenticated && tokenRef.current) {
+            setAdminToken(null);
+          }
         }
       }
     } catch (err) {
@@ -162,8 +230,25 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     try {
       const res = await fetch('/api/tournament/state');
       if (res.ok) {
-        const data = (await res.json()) as TournamentStatePayload;
-        applyServerState(data);
+        const data = (await res.json().catch(() => null)) as TournamentStatePayload | null;
+        if (!data) return;
+
+        if (data.storagePersistent === false && data.isModified === false) {
+          const cached = readPublicSnapshot();
+          if (cached) {
+            setStoragePersistent(false);
+            storagePersistentRef.current = false;
+            ephemeralNeedsHydrateRef.current = true;
+            setDbTeams(cached.teams);
+            setDbVenues(cached.venues);
+            setDbMatches(cached.matches);
+            setDbMeta(cached.meta);
+            setActivities(cached.activities || []);
+            return;
+          }
+        }
+
+        applyServerState(data, data.storagePersistent === false && data.isModified === true);
       }
     } catch (err) {
       console.warn('Tournament fetch notice:', err);
@@ -216,6 +301,22 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (!requireAdmin()) return false;
       setIsSyncing(true);
       try {
+        // On ephemeral serverless containers without KV/Firestore, restore client snapshot before mutating
+        if (!storagePersistentRef.current && ephemeralNeedsHydrateRef.current) {
+          const cached = readPublicSnapshot();
+          if (cached) {
+            await fetch('/api/tournament/hydrate', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${tokenRef.current}`,
+              },
+              body: JSON.stringify(cached),
+            }).catch(() => undefined);
+          }
+          ephemeralNeedsHydrateRef.current = false;
+        }
+
         const res = await fetch(url, {
           method,
           headers: {
@@ -242,7 +343,7 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         }
 
         if (payload.teams && payload.venues && payload.matches) {
-          applyServerState(payload);
+          applyServerState(payload, true);
         }
         if (successMsg) {
           showToast(successMsg);
@@ -267,7 +368,7 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ password }),
         });
-        const data = (await res.json()) as { token?: string; error?: string };
+        const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
         if (!res.ok || !data.token) {
           const msg = data.error || 'Gagal mengaktifkan password Admin.';
           await refreshAuthStatus();
@@ -297,7 +398,7 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ password }),
         });
-        const data = (await res.json()) as { token?: string; error?: string };
+        const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
         if (!res.ok || !data.token) {
           const msg = data.error || 'Password Admin salah.';
           await refreshAuthStatus();
@@ -332,7 +433,11 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           },
           body: JSON.stringify({ currentPassword, newPassword }),
         });
-        const data = (await res.json()) as { token?: string; message?: string; error?: string };
+        const data = (await res.json().catch(() => ({}))) as {
+          token?: string;
+          message?: string;
+          error?: string;
+        };
         if (!res.ok || !data.token) {
           const msg = data.error || 'Gagal mengubah password Admin.';
           showToast(msg, 'error');
