@@ -1,0 +1,6 @@
+{
+  "name": "Drawing PSSI Kabupaten Temanggung",
+  "description": "Aplikasi Manajemen Turnamen, Drawing, Bagan Pertandingan, dan Jadwal Liga 1, 2, dan 3 PSSI Kabupaten Temanggung 2026.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

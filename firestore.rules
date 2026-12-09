@@ -1,0 +1,216 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'andrahermawan35@guru.smp.belajar.id';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isVerifiedEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidTeam(data) {
+      return data.keys().hasAll(['leagueId', 'name', 'shortCode', 'seedNumber', 'isPublic', 'updatedAt'])
+        && data.keys().hasOnly(['leagueId', 'name', 'shortCode', 'seedNumber', 'drawnSlot', 'isPublic', 'updatedAt'])
+        && data.leagueId is string && data.leagueId in ['liga1', 'liga2', 'liga3']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.shortCode is string && data.shortCode.size() >= 2 && data.shortCode.size() <= 10
+        && data.seedNumber is int && data.seedNumber >= 1 && data.seedNumber <= 64
+        && (!('drawnSlot' in data) || data.drawnSlot == null || (data.drawnSlot is int && data.drawnSlot >= 1 && data.drawnSlot <= 32))
+        && data.isPublic is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVenue(data) {
+      return data.keys().hasAll(['order', 'name', 'district', 'status', 'isPublic', 'updatedAt'])
+        && data.keys().hasOnly(['order', 'name', 'district', 'status', 'isPublic', 'updatedAt'])
+        && data.order is int && data.order >= 1 && data.order <= 100
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.district is string && data.district.size() <= 80
+        && data.status is string && data.status in ['active', 'maintenance']
+        && data.isPublic is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatch(data) {
+      return data.keys().hasAll([
+          'leagueId', 'roundKey', 'roundLabel', 'matchCode', 'order',
+          'homeSourceType', 'homeTeamName', 'awaySourceType', 'awayTeamName',
+          'date', 'time', 'venueId', 'venueName', 'status', 'isPublic', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'leagueId', 'roundKey', 'roundLabel', 'matchCode', 'order',
+          'homeSourceType', 'homeSlot', 'homeFromMatch', 'homeTeamId', 'homeTeamName',
+          'awaySourceType', 'awaySlot', 'awayFromMatch', 'awayTeamId', 'awayTeamName',
+          'date', 'time', 'venueId', 'venueName',
+          'homeScore', 'awayScore', 'winnerSide', 'status', 'isPublic', 'updatedAt'
+        ])
+        && data.leagueId is string && data.leagueId in ['liga1', 'liga2', 'liga3']
+        && data.roundKey is string && data.roundKey in ['PRE', 'R16', 'QF', 'SF', 'FINAL']
+        && data.roundLabel is string && data.roundLabel.size() >= 1 && data.roundLabel.size() <= 50
+        && data.matchCode is string && data.matchCode.size() >= 1 && data.matchCode.size() <= 20
+        && data.order is int && data.order >= 1 && data.order <= 64
+        && data.homeSourceType is string && data.homeSourceType in ['slot', 'winner']
+        && (!('homeSlot' in data) || data.homeSlot == null || (data.homeSlot is int && data.homeSlot >= 1 && data.homeSlot <= 32))
+        && (!('homeFromMatch' in data) || data.homeFromMatch == null || (data.homeFromMatch is string && data.homeFromMatch.size() <= 20))
+        && (!('homeTeamId' in data) || data.homeTeamId == null || (data.homeTeamId is string && data.homeTeamId.size() <= 128))
+        && data.homeTeamName is string && data.homeTeamName.size() >= 1 && data.homeTeamName.size() <= 80
+        && data.awaySourceType is string && data.awaySourceType in ['slot', 'winner']
+        && (!('awaySlot' in data) || data.awaySlot == null || (data.awaySlot is int && data.awaySlot >= 1 && data.awaySlot <= 32))
+        && (!('awayFromMatch' in data) || data.awayFromMatch == null || (data.awayFromMatch is string && data.awayFromMatch.size() <= 20))
+        && (!('awayTeamId' in data) || data.awayTeamId == null || (data.awayTeamId is string && data.awayTeamId.size() <= 128))
+        && data.awayTeamName is string && data.awayTeamName.size() >= 1 && data.awayTeamName.size() <= 80
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.time is string && data.time.size() >= 1 && data.time.size() <= 16
+        && data.venueId is string && data.venueId.size() <= 128
+        && data.venueName is string && data.venueName.size() <= 80
+        && (!('homeScore' in data) || data.homeScore == null || (data.homeScore is int && data.homeScore >= 0 && data.homeScore <= 99))
+        && (!('awayScore' in data) || data.awayScore == null || (data.awayScore is int && data.awayScore >= 0 && data.awayScore <= 99))
+        && (!('winnerSide' in data) || data.winnerSide == null || (data.winnerSide is string && data.winnerSide in ['home', 'away']))
+        && data.status is string && data.status in ['scheduled', 'live', 'completed']
+        && data.isPublic is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTournamentMeta(data) {
+      return data.keys().hasAll(['title', 'season', 'scheduleDates', 'seeded', 'isPublic', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'season', 'scheduleDates', 'seeded', 'isPublic', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.season is string && data.season.size() >= 4 && data.season.size() <= 10
+        && data.scheduleDates is list && data.scheduleDates.size() >= 1 && data.scheduleDates.size() <= 30
+        && data.scheduleDates[0] is string && data.scheduleDates[0].size() == 10
+        && data.seeded is bool
+        && data.isPublic is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['action', 'leagueId', 'actorUid', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['action', 'leagueId', 'actorUid', 'isPublic', 'createdAt'])
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 140
+        && data.leagueId is string && data.leagueId in ['liga1', 'liga2', 'liga3', 'all']
+        && data.actorUid is string && data.actorUid == request.auth.uid
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.role is string && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Startup connection check document
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    // Teams (Public tournament read, Admin-only write)
+    match /teams/{teamId} {
+      allow get: if isValidId(teamId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(teamId) && isValidTeam(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(teamId) && isValidTeam(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['leagueId', 'name', 'shortCode', 'seedNumber', 'drawnSlot', 'isPublic', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(teamId);
+    }
+
+    // Venues (Public tournament read, Admin-only write)
+    match /venues/{venueId} {
+      allow get: if isValidId(venueId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(venueId) && isValidVenue(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(venueId) && isValidVenue(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['order', 'name', 'district', 'status', 'isPublic', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(venueId);
+    }
+
+    // Matches & Brackets (Public tournament read, Admin-only write)
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(matchId) && isValidMatch(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(matchId) && isValidMatch(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'leagueId', 'roundKey', 'roundLabel', 'matchCode', 'order',
+          'homeSourceType', 'homeSlot', 'homeFromMatch', 'homeTeamId', 'homeTeamName',
+          'awaySourceType', 'awaySlot', 'awayFromMatch', 'awayTeamId', 'awayTeamName',
+          'date', 'time', 'venueId', 'venueName',
+          'homeScore', 'awayScore', 'winnerSide', 'status', 'isPublic', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(matchId);
+    }
+
+    // Tournament Meta (Public tournament read, Admin-only write)
+    match /tournament_meta/{metaId} {
+      allow get: if isValidId(metaId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(metaId) && isValidTournamentMeta(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(metaId) && isValidTournamentMeta(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'season', 'scheduleDates', 'seeded', 'isPublic', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(metaId);
+    }
+
+    // Activity Logs (Public tournament read, Admin-only create)
+    match /activity_logs/{logId} {
+      allow get: if isValidId(logId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(logId) && isValidActivityLog(incoming())
+        && incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // Admins (PII isolated to owner or verified admin)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerifiedEmail() && (request.auth.uid == uid || isAdmin());
+      allow list: if isVerifiedEmail() && isAdmin() && existing().uid == request.auth.uid;
+      allow create: if isBootstrappedAdmin() && isValidId(uid) && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isBootstrappedAdmin() && isValidId(uid) && isValidAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'email', 'role']);
+      allow delete: if isBootstrappedAdmin() && isValidId(uid);
+    }
+  }
+}

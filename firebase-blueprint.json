@@ -1,0 +1,337 @@
+{
+  "entities": {
+    "Team": {
+      "title": "Team",
+      "description": "Registered football club participating in PSSI Kabupaten Temanggung Liga 1, 2, or 3.",
+      "type": "object",
+      "properties": {
+        "leagueId": {
+          "type": "string",
+          "enum": ["liga1", "liga2", "liga3"],
+          "maxLength": 10,
+          "description": "League division identifier"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Club name"
+        },
+        "shortCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 10,
+          "description": "Short club abbreviation"
+        },
+        "seedNumber": {
+          "type": "integer",
+          "description": "Participant list order number"
+        },
+        "drawnSlot": {
+          "type": "integer",
+          "description": "Assigned bracket slot number from drawing (1-20), or null if undrawn"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public tournament visibility flag"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": ["leagueId", "name", "shortCode", "seedNumber", "isPublic", "updatedAt"]
+    },
+    "Venue": {
+      "title": "Venue",
+      "description": "Match stadium or football field in Kabupaten Temanggung.",
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "integer",
+          "description": "Display order number"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Field or stadium name"
+        },
+        "district": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Kecamatan / location"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "maintenance"],
+          "maxLength": 20,
+          "description": "Field availability status"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public tournament visibility flag"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": ["order", "name", "district", "status", "isPublic", "updatedAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Knockout bracket match node linked with schedule matrix and EPL fixture view.",
+      "type": "object",
+      "properties": {
+        "leagueId": {
+          "type": "string",
+          "enum": ["liga1", "liga2", "liga3"],
+          "maxLength": 10,
+          "description": "League identifier"
+        },
+        "roundKey": {
+          "type": "string",
+          "enum": ["PRE", "R16", "QF", "SF", "FINAL"],
+          "maxLength": 10,
+          "description": "Knockout stage key"
+        },
+        "roundLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Human-readable round name"
+        },
+        "matchCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Match label (A-P, Semifinal 1, Final)"
+        },
+        "order": {
+          "type": "integer",
+          "description": "Sort order inside round"
+        },
+        "homeSourceType": {
+          "type": "string",
+          "enum": ["slot", "winner"],
+          "maxLength": 10
+        },
+        "homeSlot": {
+          "type": "integer"
+        },
+        "homeFromMatch": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "homeTeamId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "homeTeamName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "awaySourceType": {
+          "type": "string",
+          "enum": ["slot", "winner"],
+          "maxLength": 10
+        },
+        "awaySlot": {
+          "type": "integer"
+        },
+        "awayFromMatch": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "awayTeamId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "awayTeamName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10,
+          "description": "Match date YYYY-MM-DD"
+        },
+        "time": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "Kick-off time e.g. 15.30"
+        },
+        "venueId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "venueName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "homeScore": {
+          "type": "integer"
+        },
+        "awayScore": {
+          "type": "integer"
+        },
+        "winnerSide": {
+          "type": "string",
+          "enum": ["home", "away"],
+          "maxLength": 10
+        },
+        "status": {
+          "type": "string",
+          "enum": ["scheduled", "live", "completed"],
+          "maxLength": 20
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "leagueId",
+        "roundKey",
+        "roundLabel",
+        "matchCode",
+        "order",
+        "homeSourceType",
+        "homeTeamName",
+        "awaySourceType",
+        "awayTeamName",
+        "date",
+        "time",
+        "venueId",
+        "venueName",
+        "status",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "TournamentMeta": {
+      "title": "TournamentMeta",
+      "description": "Tournament configuration and schedule date columns.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "season": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 10
+        },
+        "scheduleDates": {
+          "type": "array"
+        },
+        "seeded": {
+          "type": "boolean"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "season", "scheduleDates", "seeded", "isPublic", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Compact tournament audit log shown on dashboard.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "leagueId": {
+          "type": "string",
+          "enum": ["liga1", "liga2", "liga3", "all"],
+          "maxLength": 10
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["action", "leagueId", "actorUid", "isPublic", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 10
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Tournament teams for Liga 1, Liga 2, and Liga 3"
+    },
+    "/venues/{venueId}": {
+      "schema": { "$ref": "#/entities/Venue" },
+      "description": "Official match fields in Kabupaten Temanggung"
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Tournament bracket matches and schedule slots"
+    },
+    "/tournament_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/TournamentMeta" },
+      "description": "Global tournament settings and date matrix columns"
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Recent tournament administrative activity entries"
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role grants (PII isolated to admin/owner only)"
+    }
+  }
+}

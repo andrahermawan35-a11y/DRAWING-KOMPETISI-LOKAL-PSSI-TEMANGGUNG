@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Poppins", system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-serif-export: "Source Serif 4", Georgia, "Times New Roman", serif;
+
+  --color-maroon-950: #0B0708;
+  --color-maroon-900: #160B0E;
+  --color-maroon-800: #280B12;
+  --color-maroon-700: #4A0B17;
+  --color-maroon-600: #7A0E22;
+  --color-maroon-500: #9E142C;
+  --color-maroon-400: #C81E3A;
+  --color-gold-accent: #F59E0B;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    background-color: #0B0708;
+    color: #FFFFFF;
+  }
+
+  h1, h2, h3, h4, .font-heading {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-serif-match {
+  font-family: var(--font-serif-export);
+}
+
+/* Maroon-Black Gradient Surfaces */
+.bg-maroon-gradient {
+  background: linear-gradient(135deg, #8B0F24 0%, #430812 55%, #12080A 100%);
+}
+
+.bg-maroon-solid {
+  background: linear-gradient(180deg, #6E0D1E 0%, #2B070E 100%);
+}
+
+.bg-obsidian-card {
+  background: linear-gradient(180deg, #1B1014 0%, #120B0D 100%);
+}
+
+/* Custom high-contrast scrollbars */
+.custom-scrollbar::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: #140B0E;
+  border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #6E1424;
+  border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #9E142C;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
