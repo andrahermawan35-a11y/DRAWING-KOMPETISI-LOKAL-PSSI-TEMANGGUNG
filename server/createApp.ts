@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import dotenv from 'dotenv';
 import express from 'express';
 import {
@@ -19,22 +18,11 @@ import type {
 } from '../src/types/tournament.ts';
 import {
   createStorageBackend,
-  type AuthRecord,
   type StorageBackend,
   type StoreDocument,
 } from './storage.ts';
 
 dotenv.config();
-
-const ENV_SESSION_SECRET = process.env.SESSION_SECRET?.trim() || '';
-const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
-const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
-
-function getEnvAdminPassword(): string {
-  const raw = process.env.ADMIN_PASSWORD?.trim() || '';
-  if (!raw || raw === 'MY_ADMIN_PASSWORD') return '';
-  return raw;
-}
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -42,79 +30,6 @@ function nowIso(): string {
 
 function sanitizeId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
-}
-
-function safeEqualText(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-
-function hashPassword(password: string, saltHex?: string): { salt: string; hash: string } {
-  const salt = saltHex || crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return { salt, hash: derived };
-}
-
-function verifyScryptPassword(password: string, salt: string, expectedHashHex: string): boolean {
-  const derived = crypto.scryptSync(password, salt, 64);
-  const expected = Buffer.from(expectedHashHex, 'hex');
-  if (derived.length !== expected.length) return false;
-  return crypto.timingSafeEqual(derived, expected);
-}
-
-function resolveSigningSecret(authRow: AuthRecord | null): string {
-  if (ENV_SESSION_SECRET) return ENV_SESSION_SECRET;
-  if (authRow?.sessionSecret) return authRow.sessionSecret;
-  return EPHEMERAL_SESSION_SECRET;
-}
-
-function signSessionToken(tokenVersion: number, secret: string): string {
-  const payload = Buffer.from(
-    JSON.stringify({
-      role: 'admin',
-      v: tokenVersion,
-      exp: Date.now() + SESSION_TTL_MS,
-    })
-  ).toString('base64url');
-  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
-  return `${payload}.${sig}`;
-}
-
-async function verifySessionToken(token: string, store: StorageBackend): Promise<boolean> {
-  const parts = token.split('.');
-  if (parts.length !== 2) return false;
-  const [payload, sig] = parts;
-  if (!payload || !sig) return false;
-
-  const authRow = await store.getAuth();
-  const secret = resolveSigningSecret(authRow);
-  const expectedSig = crypto
-    .createHmac('sha256', secret)
-    .update(payload)
-    .digest('base64url');
-  if (!safeEqualText(sig, expectedSig)) return false;
-
-  try {
-    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
-      role?: string;
-      v?: number;
-      exp?: number;
-    };
-    if (decoded.role !== 'admin') return false;
-    if (typeof decoded.exp !== 'number' || decoded.exp < Date.now()) return false;
-    const currentVersion = authRow ? authRow.tokenVersion : 1;
-    return decoded.v === currentVersion;
-  } catch {
-    return false;
-  }
-}
-
-function extractBearerToken(req: express.Request): string {
-  const authHeader = req.headers.authorization || '';
-  if (!authHeader.startsWith('Bearer ')) return '';
-  return authHeader.slice(7).trim();
 }
 
 function isValidLeague(val: unknown): val is LeagueId {
@@ -131,7 +46,7 @@ function prependLog(
     id,
     action: action.slice(0, 140),
     leagueId,
-    actorUid: 'admin',
+    actorUid: 'system',
     isPublic: true,
     createdAt: nowIso(),
   };
@@ -164,188 +79,20 @@ export function createApp(localFactory?: () => StorageBackend): {
     next();
   });
 
-  const requireAdminMiddleware = asyncRoute(async (req, res, next) => {
-    const token = extractBearerToken(req);
-    if (!token || !(await verifySessionToken(token, store))) {
-      res.status(401).json({
-        error: 'Sesi Admin tidak valid atau sudah kedaluwarsa. Silakan login kembali.',
-      });
-      return;
-    }
-    next();
-  });
-
-  // --- AUTH ROUTES ---
+  // --- HEALTH & STORAGE STATUS ---
   app.get(
-    '/api/auth/status',
-    asyncRoute(async (req, res) => {
+    '/api/health',
+    asyncRoute(async (_req, res) => {
       await store.init();
-      const envPass = getEnvAdminPassword();
-      const authRow = await store.getAuth();
-      const token = extractBearerToken(req);
-      const authenticated = token ? await verifySessionToken(token, store) : false;
       res.json({
-        authenticated,
-        needsSetup: !envPass && !authRow,
-        hasCustomPassword: Boolean(authRow),
-        envConfigured: Boolean(envPass),
+        ok: true,
         storagePersistent: store.persistent,
         storageMode: store.mode,
       });
     })
   );
 
-  app.post(
-    '/api/auth/setup',
-    asyncRoute(async (req, res) => {
-      await store.init();
-      const envPass = getEnvAdminPassword();
-      const existingAuth = await store.getAuth();
-      if (envPass || existingAuth) {
-        res.status(409).json({
-          error: 'Password Admin sudah aktif. Silakan login menggunakan password Anda.',
-        });
-        return;
-      }
-
-      const password = typeof req.body?.password === 'string' ? req.body.password : '';
-      if (password.length < 4 || password.length > 128) {
-        res.status(400).json({
-          error: 'Password Admin harus terdiri dari 4 hingga 128 karakter.',
-        });
-        return;
-      }
-
-      const { salt, hash } = hashPassword(password);
-      const ts = nowIso();
-      const sessionSecret = ENV_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-      const authRecord: AuthRecord = {
-        salt,
-        passwordHash: hash,
-        tokenVersion: 1,
-        sessionSecret,
-        updatedAt: ts,
-      };
-
-      await store.mutate((doc) => ({
-        doc: {
-          ...doc,
-          auth: authRecord,
-          activities: prependLog(doc.activities, 'Password Admin pertama berhasil diaktifkan.', 'all'),
-        },
-        result: undefined,
-        changed: true,
-      }));
-
-      const token = signSessionToken(1, resolveSigningSecret(authRecord));
-      res.json({ token, authenticated: true });
-    })
-  );
-
-  app.post(
-    '/api/auth/login',
-    asyncRoute(async (req, res) => {
-      await store.init();
-      const password = typeof req.body?.password === 'string' ? req.body.password : '';
-      if (!password || password.length > 128) {
-        res.status(400).json({ error: 'Masukkan password Admin.' });
-        return;
-      }
-
-      const envPass = getEnvAdminPassword();
-      const authRow = await store.getAuth();
-
-      if (!envPass && !authRow) {
-        res.status(409).json({
-          error: 'Password Admin belum diatur. Silakan buat password pertama terlebih dahulu.',
-        });
-        return;
-      }
-
-      let valid = false;
-      if (envPass && safeEqualText(password, envPass)) {
-        valid = true;
-      } else if (authRow && verifyScryptPassword(password, authRow.salt, authRow.passwordHash)) {
-        valid = true;
-      }
-
-      if (!valid) {
-        res.status(401).json({ error: 'Password Admin salah. Silakan coba lagi.' });
-        return;
-      }
-
-      let activeAuth = authRow;
-      if (activeAuth && !ENV_SESSION_SECRET && !activeAuth.sessionSecret) {
-        const generatedSecret = crypto.randomBytes(32).toString('hex');
-        activeAuth = { ...activeAuth, sessionSecret: generatedSecret };
-        await store.saveAuth(activeAuth);
-      }
-
-      const version = activeAuth ? activeAuth.tokenVersion : 1;
-      const token = signSessionToken(version, resolveSigningSecret(activeAuth));
-      res.json({ token, authenticated: true });
-    })
-  );
-
-  app.post(
-    '/api/auth/change-password',
-    requireAdminMiddleware,
-    asyncRoute(async (req, res) => {
-      const currentPassword =
-        typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
-      const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
-
-      if (newPassword.length < 4 || newPassword.length > 128) {
-        res.status(400).json({
-          error: 'Password baru minimal 4 karakter dan maksimal 128 karakter.',
-        });
-        return;
-      }
-
-      const envPass = getEnvAdminPassword();
-      const authRow = await store.getAuth();
-
-      let currentValid = false;
-      if (authRow && verifyScryptPassword(currentPassword, authRow.salt, authRow.passwordHash)) {
-        currentValid = true;
-      } else if (envPass && safeEqualText(currentPassword, envPass)) {
-        currentValid = true;
-      }
-
-      if (!currentValid) {
-        res.status(401).json({ error: 'Password saat ini tidak sesuai.' });
-        return;
-      }
-
-      const { salt, hash } = hashPassword(newPassword);
-      const nextVersion = (authRow?.tokenVersion ?? 1) + 1;
-      const sessionSecret =
-        ENV_SESSION_SECRET || authRow?.sessionSecret || crypto.randomBytes(32).toString('hex');
-      const ts = nowIso();
-      const nextAuth: AuthRecord = {
-        salt,
-        passwordHash: hash,
-        tokenVersion: nextVersion,
-        sessionSecret,
-        updatedAt: ts,
-      };
-
-      await store.mutate((doc) => ({
-        doc: {
-          ...doc,
-          auth: nextAuth,
-          activities: prependLog(doc.activities, 'Password Admin diperbarui.', 'all'),
-        },
-        result: undefined,
-        changed: true,
-      }));
-
-      const nextToken = signSessionToken(nextVersion, resolveSigningSecret(nextAuth));
-      res.json({ token: nextToken, message: 'Password Admin berhasil diubah.' });
-    })
-  );
-
-  // --- PUBLIC TOURNAMENT STATE ---
+  // --- TOURNAMENT STATE ---
   app.get(
     '/api/tournament/state',
     asyncRoute(async (_req, res) => {
@@ -358,7 +105,6 @@ export function createApp(localFactory?: () => StorageBackend): {
   // --- TEAM MUTATIONS ---
   app.post(
     '/api/teams',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const { leagueId, name, shortCode } = req.body ?? {};
       if (!isValidLeague(leagueId)) {
@@ -415,7 +161,6 @@ export function createApp(localFactory?: () => StorageBackend): {
 
   app.patch(
     '/api/teams/:id',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const teamId = sanitizeId(String(req.params.id || ''));
       const { name, shortCode, seedNumber, drawnSlot } = req.body ?? {};
@@ -490,7 +235,6 @@ export function createApp(localFactory?: () => StorageBackend): {
 
   app.delete(
     '/api/teams/:id',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const teamId = sanitizeId(String(req.params.id || ''));
 
@@ -532,7 +276,6 @@ export function createApp(localFactory?: () => StorageBackend): {
   // --- VENUE MUTATIONS ---
   app.post(
     '/api/venues',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const { name, district, status } = req.body ?? {};
       const cleanName = typeof name === 'string' ? name.trim().slice(0, 80) : '';
@@ -572,7 +315,6 @@ export function createApp(localFactory?: () => StorageBackend): {
 
   app.patch(
     '/api/venues/:id',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const venueId = sanitizeId(String(req.params.id || ''));
       const { name, district, status, order } = req.body ?? {};
@@ -634,7 +376,6 @@ export function createApp(localFactory?: () => StorageBackend): {
 
   app.delete(
     '/api/venues/:id',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const venueId = sanitizeId(String(req.params.id || ''));
 
@@ -683,7 +424,6 @@ export function createApp(localFactory?: () => StorageBackend): {
   // --- DRAWING MUTATIONS ---
   app.post(
     '/api/drawing/:leagueId/auto',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const leagueId = req.params.leagueId;
       if (!isValidLeague(leagueId)) {
@@ -726,7 +466,6 @@ export function createApp(localFactory?: () => StorageBackend): {
 
   app.post(
     '/api/drawing/:leagueId/manual',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const leagueId = req.params.leagueId;
       if (!isValidLeague(leagueId)) {
@@ -781,7 +520,6 @@ export function createApp(localFactory?: () => StorageBackend): {
 
   app.post(
     '/api/drawing/:leagueId/reset',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const leagueId = req.params.leagueId;
       if (!isValidLeague(leagueId)) {
@@ -832,7 +570,6 @@ export function createApp(localFactory?: () => StorageBackend): {
   // --- MATCH & SCHEDULE MUTATIONS ---
   app.post(
     '/api/matches',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const body = req.body ?? {};
       if (!isValidLeague(body.leagueId)) {
@@ -896,7 +633,6 @@ export function createApp(localFactory?: () => StorageBackend): {
 
   app.patch(
     '/api/matches/:id',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const matchId = sanitizeId(String(req.params.id || ''));
       const updates = req.body ?? {};
@@ -949,7 +685,6 @@ export function createApp(localFactory?: () => StorageBackend): {
 
   app.delete(
     '/api/matches/:id',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const matchId = sanitizeId(String(req.params.id || ''));
 
@@ -974,7 +709,6 @@ export function createApp(localFactory?: () => StorageBackend): {
   // --- SCHEDULE DATE COLUMNS ---
   app.post(
     '/api/schedule/dates',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const isoDate =
         typeof req.body?.isoDate === 'string' ? req.body.isoDate.trim().slice(0, 10) : '';
@@ -1009,7 +743,6 @@ export function createApp(localFactory?: () => StorageBackend): {
 
   app.patch(
     '/api/schedule/dates',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const oldDate =
         typeof req.body?.oldDate === 'string' ? req.body.oldDate.trim().slice(0, 10) : '';
@@ -1053,7 +786,6 @@ export function createApp(localFactory?: () => StorageBackend): {
 
   app.delete(
     '/api/schedule/dates/:date',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const isoDate = String(req.params.date || '').trim().slice(0, 10);
 
@@ -1086,10 +818,9 @@ export function createApp(localFactory?: () => StorageBackend): {
     })
   );
 
-  // --- HYDRATE CLIENT SNAPSHOT WHEN EPHEMERAL CONTAINER COLD-STARTS (ADMIN ONLY) ---
+  // --- HYDRATE CLIENT SNAPSHOT ON EPHEMERAL CONTAINERS ---
   app.post(
     '/api/tournament/hydrate',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const body = req.body ?? {};
       if (!Array.isArray(body.teams) || !Array.isArray(body.venues) || !Array.isArray(body.matches)) {
@@ -1123,7 +854,6 @@ export function createApp(localFactory?: () => StorageBackend): {
   // --- RESET INITIAL TOURNAMENT DATA ---
   app.post(
     '/api/tournament/reset',
-    requireAdminMiddleware,
     asyncRoute(async (req, res) => {
       const scope = req.body?.scope === 'drawing' ? 'drawing' : 'all';
 

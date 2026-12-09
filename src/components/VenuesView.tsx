@@ -20,7 +20,7 @@ interface VenuesViewProps {
 }
 
 export const VenuesView: React.FC<VenuesViewProps> = ({ onOpenVenueSchedule }) => {
-  const { venues, matches, isAdmin, setLoginModalOpen, addVenue, updateVenue, deleteVenue } =
+  const { venues, matches, addVenue, updateVenue, deleteVenue } =
     useTournamentStore();
 
   const [search, setSearch] = useState('');
@@ -69,10 +69,6 @@ export const VenuesView: React.FC<VenuesViewProps> = ({ onOpenVenueSchedule }) =
   }, [venues, search]);
 
   const openAddModal = () => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     setEditingVenue(null);
     setName('');
     setDistrict('');
@@ -82,10 +78,6 @@ export const VenuesView: React.FC<VenuesViewProps> = ({ onOpenVenueSchedule }) =
   };
 
   const openEditModal = (venue: Venue) => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     setEditingVenue(venue);
     setName(venue.name);
     setDistrict(venue.district);
@@ -235,13 +227,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({ onOpenVenueSchedule }) =
                     <Edit2 className="w-4 h-4" />
                   </button>
                   <button
-                    onClick={() => {
-                      if (!isAdmin) {
-                        setLoginModalOpen(true);
-                        return;
-                      }
-                      setDeleteTarget(venue);
-                    }}
+                    onClick={() => setDeleteTarget(venue)}
                     className="p-2 rounded-lg text-[#FF8599] bg-[#240B11] hover:bg-[#9E142C] hover:text-white border border-[#521824] cursor-pointer"
                     title="Hapus Lapangan"
                   >

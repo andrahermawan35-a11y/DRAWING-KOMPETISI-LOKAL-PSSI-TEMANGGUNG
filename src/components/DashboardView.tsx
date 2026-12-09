@@ -25,7 +25,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     venues,
     matches,
     activities,
-    isAdmin,
     setResetModalOpen,
     loadingData,
   } = useTournamentStore();
@@ -138,15 +137,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <Calendar className="w-4 h-4" />
               Lihat Jadwal Pertandingan
             </button>
-            {isAdmin && (
-              <button
-                onClick={() => setResetModalOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[#2E0A12]/90 hover:bg-[#5C0A16] text-[#FECDD3] border border-[#FF6B81]/40 text-[14px] font-semibold transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4 text-[#FCD34D]" />
-                Reset Data Awal
-              </button>
-            )}
+            <button
+              onClick={() => setResetModalOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[#2E0A12]/90 hover:bg-[#5C0A16] text-[#FECDD3] border border-[#FF6B81]/40 text-[14px] font-semibold transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4 text-[#FCD34D]" />
+              Reset Data Awal
+            </button>
           </div>
         </div>
       </section>

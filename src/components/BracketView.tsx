@@ -173,8 +173,6 @@ export const BracketView: React.FC<BracketViewProps> = ({
     teams,
     venues,
     matches,
-    isAdmin,
-    setLoginModalOpen,
     updateMatch,
     addMatch,
     deleteMatch,
@@ -208,19 +206,11 @@ export const BracketView: React.FC<BracketViewProps> = ({
       : null;
 
   const handleOpenEdit = (m: Match) => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     setCreateMode(false);
     setEditingMatch(m);
   };
 
   const handleOpenCreate = () => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     setEditingMatch(null);
     setCreateMode(true);
   };

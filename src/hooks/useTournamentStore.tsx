@@ -73,41 +73,21 @@ function clearPublicSnapshot(): void {
   }
 }
 
-interface AuthStatusPayload {
-  authenticated: boolean;
-  needsSetup: boolean;
-  hasCustomPassword: boolean;
-  envConfigured: boolean;
-}
-
 interface TournamentContextValue {
-  authReady: boolean;
-  isAdmin: boolean;
-  needsAuthSetup: boolean;
-  envConfigured: boolean;
   isSyncing: boolean;
   loadingData: boolean;
+  storagePersistent: boolean;
+  storageMode: string;
   teams: Team[];
   venues: Venue[];
   matches: Match[];
   meta: TournamentMeta;
   activities: ActivityLog[];
   toasts: ToastItem[];
-  loginModalOpen: boolean;
-  setLoginModalOpen: (open: boolean) => void;
-  changePasswordModalOpen: boolean;
-  setChangePasswordModalOpen: (open: boolean) => void;
   resetModalOpen: boolean;
   setResetModalOpen: (open: boolean) => void;
   showToast: (message: string, type?: ToastItem['type']) => void;
   dismissToast: (id: string) => void;
-  setupAdminPassword: (password: string) => Promise<{ ok: boolean; error?: string }>;
-  loginWithPassword: (password: string) => Promise<{ ok: boolean; error?: string }>;
-  changeAdminPassword: (
-    currentPassword: string,
-    newPassword: string
-  ) => Promise<{ ok: boolean; error?: string }>;
-  logout: () => void;
   addTeam: (leagueId: LeagueId, name: string, shortCode?: string) => Promise<void>;
   updateTeam: (
     teamId: string,
@@ -135,17 +115,6 @@ interface TournamentContextValue {
 const TournamentContext = createContext<TournamentContextValue | null>(null);
 
 export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Admin Bearer session kept strictly in JS memory (never localStorage/sessionStorage)
-  const [adminToken, setAdminToken] = useState<string | null>(null);
-  const tokenRef = useRef<string | null>(null);
-  tokenRef.current = adminToken;
-
-  const [authReady, setAuthReady] = useState(false);
-  const [needsAuthSetup, setNeedsAuthSetup] = useState(false);
-  const [envConfigured, setEnvConfigured] = useState(false);
-
-  const [loginModalOpen, setLoginModalOpen] = useState(false);
-  const [changePasswordModalOpen, setChangePasswordModalOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
 
   const [dbTeams, setDbTeams] = useState<Team[]>(INITIAL_TEAMS);
@@ -158,7 +127,11 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [isSyncing, setIsSyncing] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const isAdmin = Boolean(adminToken);
+  const [storagePersistent, setStoragePersistent] = useState(true);
+  const [storageMode, setStorageMode] = useState('sqlite');
+  const storagePersistentRef = useRef(true);
+  storagePersistentRef.current = storagePersistent;
+  const ephemeralNeedsHydrateRef = useRef(false);
 
   const showToast = useCallback((message: string, type: ToastItem['type'] = 'success') => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -172,16 +145,14 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const [storagePersistent, setStoragePersistent] = useState(true);
-  const storagePersistentRef = useRef(true);
-  storagePersistentRef.current = storagePersistent;
-  const ephemeralNeedsHydrateRef = useRef(false);
-
   const applyServerState = useCallback(
     (data: TournamentStatePayload, saveSnapshot = false) => {
       if (typeof data.storagePersistent === 'boolean') {
         setStoragePersistent(data.storagePersistent);
         storagePersistentRef.current = data.storagePersistent;
+      }
+      if (typeof data.storageMode === 'string') {
+        setStorageMode(data.storageMode);
       }
       setDbTeams(data.teams);
       setDbVenues(data.venues);
@@ -202,30 +173,6 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     []
   );
 
-  const refreshAuthStatus = useCallback(async () => {
-    try {
-      const headers: Record<string, string> = {};
-      if (tokenRef.current) {
-        headers.Authorization = `Bearer ${tokenRef.current}`;
-      }
-      const res = await fetch('/api/auth/status', { headers });
-      if (res.ok) {
-        const status = (await res.json().catch(() => null)) as AuthStatusPayload | null;
-        if (status) {
-          setNeedsAuthSetup(status.needsSetup);
-          setEnvConfigured(status.envConfigured);
-          if (!status.authenticated && tokenRef.current) {
-            setAdminToken(null);
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('Auth status notice:', err);
-    } finally {
-      setAuthReady(true);
-    }
-  }, []);
-
   const fetchTournamentState = useCallback(async () => {
     try {
       const res = await fetch('/api/tournament/state');
@@ -238,6 +185,7 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           if (cached) {
             setStoragePersistent(false);
             storagePersistentRef.current = false;
+            if (typeof data.storageMode === 'string') setStorageMode(data.storageMode);
             ephemeralNeedsHydrateRef.current = true;
             setDbTeams(cached.teams);
             setDbVenues(cached.venues);
@@ -258,15 +206,8 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [applyServerState]);
 
   useEffect(() => {
-    void refreshAuthStatus();
     void fetchTournamentState();
-  }, [refreshAuthStatus, fetchTournamentState]);
-
-  useEffect(() => {
-    if (loginModalOpen) {
-      void refreshAuthStatus();
-    }
-  }, [loginModalOpen, refreshAuthStatus]);
+  }, [fetchTournamentState]);
 
   const teams = useMemo(() => {
     return [...dbTeams].sort((a, b) => a.seedNumber - b.seedNumber || a.name.localeCompare(b.name));
@@ -282,15 +223,6 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const meta = dbMeta;
 
-  const requireAdmin = useCallback((): boolean => {
-    if (!tokenRef.current) {
-      setLoginModalOpen(true);
-      showToast('Silakan login Admin terlebih dahulu untuk mengubah data.', 'info');
-      return false;
-    }
-    return true;
-  }, [showToast]);
-
   const mutateApi = useCallback(
     async (
       url: string,
@@ -298,7 +230,6 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       body?: unknown,
       successMsg?: string
     ): Promise<boolean> => {
-      if (!requireAdmin()) return false;
       setIsSyncing(true);
       try {
         // On ephemeral serverless containers without KV/Firestore, restore client snapshot before mutating
@@ -307,10 +238,7 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           if (cached) {
             await fetch('/api/tournament/hydrate', {
               method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${tokenRef.current}`,
-              },
+              headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(cached),
             }).catch(() => undefined);
           }
@@ -319,23 +247,13 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
         const res = await fetch(url, {
           method,
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${tokenRef.current}`,
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
 
         const payload = (await res.json().catch(() => ({}))) as TournamentStatePayload & {
           error?: string;
         };
-
-        if (res.status === 401) {
-          setAdminToken(null);
-          setLoginModalOpen(true);
-          showToast(payload.error || 'Sesi Admin berakhir. Silakan login kembali.', 'error');
-          return false;
-        }
 
         if (!res.ok) {
           showToast(payload.error || 'Gagal menyimpan perubahan.', 'error');
@@ -356,111 +274,8 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setIsSyncing(false);
       }
     },
-    [requireAdmin, applyServerState, showToast]
+    [applyServerState, showToast]
   );
-
-  // --- AUTH ACTIONS ---
-  const setupAdminPassword = useCallback(
-    async (password: string): Promise<{ ok: boolean; error?: string }> => {
-      try {
-        const res = await fetch('/api/auth/setup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password }),
-        });
-        const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
-        if (!res.ok || !data.token) {
-          const msg = data.error || 'Gagal mengaktifkan password Admin.';
-          await refreshAuthStatus();
-          showToast(msg, 'error');
-          return { ok: false, error: msg };
-        }
-        setAdminToken(data.token);
-        setNeedsAuthSetup(false);
-        setLoginModalOpen(false);
-        showToast('Password Admin aktif & Anda telah masuk ke mode Admin.');
-        await fetchTournamentState();
-        return { ok: true };
-      } catch {
-        const msg = 'Gagal menghubungi server.';
-        showToast(msg, 'error');
-        return { ok: false, error: msg };
-      }
-    },
-    [showToast, fetchTournamentState, refreshAuthStatus]
-  );
-
-  const loginWithPassword = useCallback(
-    async (password: string): Promise<{ ok: boolean; error?: string }> => {
-      try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password }),
-        });
-        const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
-        if (!res.ok || !data.token) {
-          const msg = data.error || 'Password Admin salah.';
-          await refreshAuthStatus();
-          showToast(msg, 'error');
-          return { ok: false, error: msg };
-        }
-        setAdminToken(data.token);
-        setLoginModalOpen(false);
-        showToast('Berhasil login sebagai Admin PSSI Temanggung.');
-        return { ok: true };
-      } catch {
-        const msg = 'Gagal menghubungi server.';
-        showToast(msg, 'error');
-        return { ok: false, error: msg };
-      }
-    },
-    [showToast, refreshAuthStatus]
-  );
-
-  const changeAdminPassword = useCallback(
-    async (
-      currentPassword: string,
-      newPassword: string
-    ): Promise<{ ok: boolean; error?: string }> => {
-      if (!requireAdmin()) return { ok: false, error: 'Sesi Admin tidak aktif.' };
-      try {
-        const res = await fetch('/api/auth/change-password', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${tokenRef.current}`,
-          },
-          body: JSON.stringify({ currentPassword, newPassword }),
-        });
-        const data = (await res.json().catch(() => ({}))) as {
-          token?: string;
-          message?: string;
-          error?: string;
-        };
-        if (!res.ok || !data.token) {
-          const msg = data.error || 'Gagal mengubah password Admin.';
-          showToast(msg, 'error');
-          return { ok: false, error: msg };
-        }
-        setAdminToken(data.token);
-        setChangePasswordModalOpen(false);
-        showToast(data.message || 'Password Admin berhasil diubah.');
-        await fetchTournamentState();
-        return { ok: true };
-      } catch {
-        const msg = 'Gagal menghubungi server.';
-        showToast(msg, 'error');
-        return { ok: false, error: msg };
-      }
-    },
-    [requireAdmin, showToast, fetchTournamentState]
-  );
-
-  const logout = useCallback(() => {
-    setAdminToken(null);
-    showToast('Anda telah keluar dari mode Admin.', 'info');
-  }, [showToast]);
 
   // --- TEAM CRUD ---
   const addTeam = useCallback(
@@ -662,30 +477,20 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   );
 
   const value: TournamentContextValue = {
-    authReady,
-    isAdmin,
-    needsAuthSetup,
-    envConfigured,
     isSyncing,
     loadingData,
+    storagePersistent,
+    storageMode,
     teams,
     venues,
     matches,
     meta,
     activities,
     toasts,
-    loginModalOpen,
-    setLoginModalOpen,
-    changePasswordModalOpen,
-    setChangePasswordModalOpen,
     resetModalOpen,
     setResetModalOpen,
     showToast,
     dismissToast,
-    setupAdminPassword,
-    loginWithPassword,
-    changeAdminPassword,
-    logout,
     addTeam,
     updateTeam,
     deleteTeam,

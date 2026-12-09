@@ -20,8 +20,6 @@ interface TeamsViewProps {
 export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }) => {
   const {
     teams,
-    isAdmin,
-    setLoginModalOpen,
     setResetModalOpen,
     addTeam,
     updateTeam,
@@ -71,10 +69,6 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }
   const drawnCount = leagueTeams.filter((t) => t.drawnSlot !== null).length;
 
   const openAddModal = () => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     setEditingTeam(null);
     setTeamName('');
     setShortCode('');
@@ -84,10 +78,6 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }
   };
 
   const openEditModal = (team: Team) => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     setEditingTeam(team);
     setTeamName(team.name);
     setShortCode(team.shortCode);
@@ -215,13 +205,7 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }
 
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => {
-                if (!isAdmin) {
-                  setLoginModalOpen(true);
-                  return;
-                }
-                setResetModalOpen(true);
-              }}
+              onClick={() => setResetModalOpen(true)}
               className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg border border-[#5C1A28] bg-[#240B11] hover:bg-[#4A0B17] text-[#FCD34D] hover:text-white text-[13.5px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
@@ -308,13 +292,7 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ leagueId, onChangeLeague }
                             <Edit2 className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => {
-                              if (!isAdmin) {
-                                setLoginModalOpen(true);
-                                return;
-                              }
-                              setDeleteTarget(team);
-                            }}
+                            onClick={() => setDeleteTarget(team)}
                             className="p-2.5 rounded-lg text-[#FF8599] bg-[#240B11] hover:bg-[#9E142C] hover:text-white border border-[#521824] transition-colors cursor-pointer"
                             title="Hapus Tim"
                             aria-label={`Hapus ${team.name}`}

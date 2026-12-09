@@ -24,8 +24,6 @@ export const DrawingView: React.FC<DrawingViewProps> = ({
 }) => {
   const {
     teams,
-    isAdmin,
-    setLoginModalOpen,
     applyAutoDrawing,
     assignManualDrawingSlot,
     resetLeagueDrawing,
@@ -82,10 +80,6 @@ export const DrawingView: React.FC<DrawingViewProps> = ({
   );
 
   const handleStartAutoDrawing = () => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     if (leagueTeams.length === 0) return;
 
     const slotPool = Array.from({ length: leagueTeams.length }, (_, i) => i + 1);
@@ -136,10 +130,6 @@ export const DrawingView: React.FC<DrawingViewProps> = ({
   };
 
   const handleSpinSingleTeam = async (team: Team) => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     if (availableSlots.length === 0) return;
 
     setManualSpinTeamId(team.id);
@@ -151,20 +141,12 @@ export const DrawingView: React.FC<DrawingViewProps> = ({
   };
 
   const handleManualSelectSlot = async (teamId: string, val: string) => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     const slotNum = val === '' ? null : parseInt(val, 10);
     await assignManualDrawingSlot(selectedLeague, teamId, slotNum);
     setShowBracketPreview(true);
   };
 
   const handleResetDrawing = async () => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     await resetLeagueDrawing(selectedLeague);
   };
 

@@ -35,8 +35,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     venues,
     matches,
     meta,
-    isAdmin,
-    setLoginModalOpen,
     updateMatch,
     addMatch,
     deleteMatch,
@@ -108,28 +106,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
   }, [filteredFixtures]);
 
   const handleOpenCellCreate = (venueId: string, date: string) => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     setEditingMatch(null);
     setCreateCellContext({ venueId, date });
   };
 
   const handleOpenCellEdit = (m: Match) => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     setCreateCellContext(null);
     setEditingMatch(m);
   };
 
   const handleOpenQuickScore = (m: Match) => {
-    if (!isAdmin) {
-      setLoginModalOpen(true);
-      return;
-    }
     setScoreModalMatch(m);
     setQuickHomeScore(m.homeScore !== null ? String(m.homeScore) : '0');
     setQuickAwayScore(m.awayScore !== null ? String(m.awayScore) : '0');
@@ -288,10 +274,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
             </button>
             <button
               onClick={() => {
-                if (!isAdmin) {
-                  setLoginModalOpen(true);
-                  return;
-                }
                 setEditingDateTarget(null);
                 setDateInput('2026-12-16');
                 setDateModalOpen(true);
@@ -320,10 +302,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                       {meta.scheduleDates.includes(d) && (
                         <button
                           onClick={() => {
-                            if (!isAdmin) {
-                              setLoginModalOpen(true);
-                              return;
-                            }
                             setEditingDateTarget(d);
                             setDateInput(d);
                             setDateModalOpen(true);
