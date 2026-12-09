@@ -26,8 +26,8 @@ import {
 
 dotenv.config();
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+const ENV_SESSION_SECRET = process.env.SESSION_SECRET?.trim() || '';
+const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 
 function getEnvAdminPassword(): string {
@@ -64,7 +64,13 @@ function verifyScryptPassword(password: string, salt: string, expectedHashHex: s
   return crypto.timingSafeEqual(derived, expected);
 }
 
-function signSessionToken(tokenVersion: number): string {
+function resolveSigningSecret(authRow: AuthRecord | null): string {
+  if (ENV_SESSION_SECRET) return ENV_SESSION_SECRET;
+  if (authRow?.sessionSecret) return authRow.sessionSecret;
+  return EPHEMERAL_SESSION_SECRET;
+}
+
+function signSessionToken(tokenVersion: number, secret: string): string {
   const payload = Buffer.from(
     JSON.stringify({
       role: 'admin',
@@ -72,7 +78,7 @@ function signSessionToken(tokenVersion: number): string {
       exp: Date.now() + SESSION_TTL_MS,
     })
   ).toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
 
@@ -81,8 +87,11 @@ async function verifySessionToken(token: string, store: StorageBackend): Promise
   if (parts.length !== 2) return false;
   const [payload, sig] = parts;
   if (!payload || !sig) return false;
+
+  const authRow = await store.getAuth();
+  const secret = resolveSigningSecret(authRow);
   const expectedSig = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', secret)
     .update(payload)
     .digest('base64url');
   if (!safeEqualText(sig, expectedSig)) return false;
@@ -95,7 +104,6 @@ async function verifySessionToken(token: string, store: StorageBackend): Promise
     };
     if (decoded.role !== 'admin') return false;
     if (typeof decoded.exp !== 'number' || decoded.exp < Date.now()) return false;
-    const authRow = await store.getAuth();
     const currentVersion = authRow ? authRow.tokenVersion : 1;
     return decoded.v === currentVersion;
   } catch {
@@ -142,11 +150,19 @@ function asyncRoute(fn: AsyncHandler): express.RequestHandler {
   };
 }
 
-export function createApp(): { app: express.Express; store: StorageBackend } {
+export function createApp(localFactory?: () => StorageBackend): {
+  app: express.Express;
+  store: StorageBackend;
+} {
   const app = express();
-  const store = createStorageBackend();
+  const store = createStorageBackend(localFactory);
 
   app.use(express.json({ limit: '1mb' }));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
 
   const requireAdminMiddleware = asyncRoute(async (req, res, next) => {
     const token = extractBearerToken(req);
@@ -202,10 +218,12 @@ export function createApp(): { app: express.Express; store: StorageBackend } {
 
       const { salt, hash } = hashPassword(password);
       const ts = nowIso();
+      const sessionSecret = ENV_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
       const authRecord: AuthRecord = {
         salt,
         passwordHash: hash,
         tokenVersion: 1,
+        sessionSecret,
         updatedAt: ts,
       };
 
@@ -219,7 +237,7 @@ export function createApp(): { app: express.Express; store: StorageBackend } {
         changed: true,
       }));
 
-      const token = signSessionToken(1);
+      const token = signSessionToken(1, resolveSigningSecret(authRecord));
       res.json({ token, authenticated: true });
     })
   );
@@ -256,8 +274,15 @@ export function createApp(): { app: express.Express; store: StorageBackend } {
         return;
       }
 
-      const version = authRow ? authRow.tokenVersion : 1;
-      const token = signSessionToken(version);
+      let activeAuth = authRow;
+      if (activeAuth && !ENV_SESSION_SECRET && !activeAuth.sessionSecret) {
+        const generatedSecret = crypto.randomBytes(32).toString('hex');
+        activeAuth = { ...activeAuth, sessionSecret: generatedSecret };
+        await store.saveAuth(activeAuth);
+      }
+
+      const version = activeAuth ? activeAuth.tokenVersion : 1;
+      const token = signSessionToken(version, resolveSigningSecret(activeAuth));
       res.json({ token, authenticated: true });
     })
   );
@@ -294,24 +319,28 @@ export function createApp(): { app: express.Express; store: StorageBackend } {
 
       const { salt, hash } = hashPassword(newPassword);
       const nextVersion = (authRow?.tokenVersion ?? 1) + 1;
+      const sessionSecret =
+        ENV_SESSION_SECRET || authRow?.sessionSecret || crypto.randomBytes(32).toString('hex');
       const ts = nowIso();
+      const nextAuth: AuthRecord = {
+        salt,
+        passwordHash: hash,
+        tokenVersion: nextVersion,
+        sessionSecret,
+        updatedAt: ts,
+      };
 
       await store.mutate((doc) => ({
         doc: {
           ...doc,
-          auth: {
-            salt,
-            passwordHash: hash,
-            tokenVersion: nextVersion,
-            updatedAt: ts,
-          },
+          auth: nextAuth,
           activities: prependLog(doc.activities, 'Password Admin diperbarui.', 'all'),
         },
         result: undefined,
         changed: true,
       }));
 
-      const nextToken = signSessionToken(nextVersion);
+      const nextToken = signSessionToken(nextVersion, resolveSigningSecret(nextAuth));
       res.json({ token: nextToken, message: 'Password Admin berhasil diubah.' });
     })
   );

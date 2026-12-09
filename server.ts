@@ -1,11 +1,12 @@
 import path from 'node:path';
 import express from 'express';
 import { createApp } from './server/createApp.ts';
+import { SqliteStorageBackend } from './server/sqliteStorage.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 
 async function startServer() {
-  const { app, store } = createApp();
+  const { app, store } = createApp(() => new SqliteStorageBackend());
   await store.init();
 
   if (process.env.NODE_ENV !== 'production') {
