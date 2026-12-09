@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   Bell,
   Calendar,
@@ -46,6 +47,7 @@ export const Layout: React.FC<LayoutProps> = ({
   const {
     isAdmin,
     needsAuthSetup,
+    envConfigured,
     isSyncing,
     teams,
     venues,
@@ -82,6 +84,7 @@ export const Layout: React.FC<LayoutProps> = ({
   const [showLoginPwd, setShowLoginPwd] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [capsLockOn, setCapsLockOn] = useState(false);
 
   // Change Password Form State
   const [currentPwd, setCurrentPwd] = useState('');
@@ -93,6 +96,50 @@ export const Layout: React.FC<LayoutProps> = ({
 
   // Reset Modal State
   const [resetScope, setResetScope] = useState<'all' | 'drawing'>('all');
+
+  useEffect(() => {
+    if (loginModalOpen) {
+      setLoginPassword('');
+      setSetupConfirmPassword('');
+      setAuthError('');
+      setCapsLockOn(false);
+      setShowLoginPwd(false);
+    }
+  }, [loginModalOpen]);
+
+  useEffect(() => {
+    if (changePasswordModalOpen) {
+      setCurrentPwd('');
+      setNewPwd('');
+      setConfirmNewPwd('');
+      setChangePwdError('');
+      setCapsLockOn(false);
+      setShowChangePwd(false);
+    }
+  }, [changePasswordModalOpen]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (loginModalOpen) setLoginModalOpen(false);
+      else if (changePasswordModalOpen) setChangePasswordModalOpen(false);
+      else if (resetModalOpen) setResetModalOpen(false);
+      else {
+        setSearchOpen(false);
+        setNotifOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    loginModalOpen,
+    changePasswordModalOpen,
+    resetModalOpen,
+    setLoginModalOpen,
+    setChangePasswordModalOpen,
+    setResetModalOpen,
+  ]);
 
   const breadcrumbLabel = useMemo(() => {
     switch (activePage) {
@@ -155,6 +202,11 @@ export const Layout: React.FC<LayoutProps> = ({
     setLoginPassword('');
     setSetupConfirmPassword('');
     setAuthError('');
+    setCapsLockOn(false);
+    setProfileOpen(false);
+    setSearchOpen(false);
+    setNotifOpen(false);
+    setMobileMenuOpen(false);
     setLoginModalOpen(true);
   };
 
@@ -163,13 +215,18 @@ export const Layout: React.FC<LayoutProps> = ({
     setNewPwd('');
     setConfirmNewPwd('');
     setChangePwdError('');
+    setCapsLockOn(false);
     setProfileOpen(false);
+    setSearchOpen(false);
+    setNotifOpen(false);
     setMobileMenuOpen(false);
     setChangePasswordModalOpen(true);
   };
 
   const openResetModal = () => {
     setProfileOpen(false);
+    setSearchOpen(false);
+    setNotifOpen(false);
     setMobileMenuOpen(false);
     if (!isAdmin) {
       openLoginModal();
@@ -177,6 +234,12 @@ export const Layout: React.FC<LayoutProps> = ({
     }
     setResetScope('all');
     setResetModalOpen(true);
+  };
+
+  const updateCapsLockState = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (typeof e.getModifierState === 'function') {
+      setCapsLockOn(e.getModifierState('CapsLock'));
+    }
   };
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
@@ -198,20 +261,22 @@ export const Layout: React.FC<LayoutProps> = ({
     }
 
     setAuthSubmitting(true);
-    const ok = needsAuthSetup
+    const result = needsAuthSetup
       ? await setupAdminPassword(loginPassword)
       : await loginWithPassword(loginPassword);
     setAuthSubmitting(false);
 
-    if (!ok) {
+    if (!result.ok) {
       setAuthError(
-        needsAuthSetup
-          ? 'Gagal menyimpan password awal Admin.'
-          : 'Password salah. Pastikan password Admin sudah benar.'
+        result.error ||
+          (needsAuthSetup
+            ? 'Gagal menyimpan password awal Admin.'
+            : 'Password salah. Pastikan huruf besar/kecil sesuai.')
       );
     } else {
       setLoginPassword('');
       setSetupConfirmPassword('');
+      setCapsLockOn(false);
     }
   };
 
@@ -232,14 +297,15 @@ export const Layout: React.FC<LayoutProps> = ({
     }
 
     setChangePwdSubmitting(true);
-    const ok = await changeAdminPassword(currentPwd, newPwd);
+    const result = await changeAdminPassword(currentPwd, newPwd);
     setChangePwdSubmitting(false);
-    if (!ok) {
-      setChangePwdError('Password saat ini salah atau gagal menyimpan.');
+    if (!result.ok) {
+      setChangePwdError(result.error || 'Password saat ini salah atau gagal menyimpan.');
     } else {
       setCurrentPwd('');
       setNewPwd('');
       setConfirmNewPwd('');
+      setCapsLockOn(false);
     }
   };
 
@@ -430,29 +496,31 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
         </div>
 
-        {/* Pengaturan Data & Reset Menu */}
-        {(!sidebarCollapsed || isDrawer) && (
+        {/* Menu Admin (khusus Admin aktif) */}
+        {isAdmin && (
           <div>
-            <div className="px-3.5 mb-2.5 text-[11.5px] font-bold uppercase tracking-wider text-[#D6B4BB]">
-              Pengaturan Data
-            </div>
+            {(!sidebarCollapsed || isDrawer) && (
+              <div className="px-3.5 mb-2.5 text-[11.5px] font-bold uppercase tracking-wider text-[#FCD34D]">
+                Menu Admin
+              </div>
+            )}
             <div className="space-y-1.5">
               <button
-                onClick={openResetModal}
-                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[11px] text-[14px] font-semibold text-[#FECDD3] bg-[#240B11] hover:bg-[#5C0A16] border border-[#521824] transition-colors cursor-pointer"
+                onClick={openChangePwdModal}
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[11px] text-[14px] font-semibold text-white bg-[#1C0A0F] hover:bg-[#3A0C15] border border-[#521824] transition-colors cursor-pointer"
+                title="Ubah Password Admin"
               >
-                <RotateCcw className="w-4 h-4 text-[#FCD34D] shrink-0" />
-                <span>Reset Data Awal</span>
+                <KeyRound className="w-4 h-4 text-[#FCD34D] shrink-0" />
+                {(!sidebarCollapsed || isDrawer) && <span>Ubah Password</span>}
               </button>
-              {isAdmin && (
-                <button
-                  onClick={openChangePwdModal}
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[11px] text-[14px] font-semibold text-[#E6CFD4] bg-[#1C0A0F] hover:bg-[#3A0C15] border border-[#4D1622] transition-colors cursor-pointer"
-                >
-                  <KeyRound className="w-4 h-4 text-[#FCD34D] shrink-0" />
-                  <span>Ubah Password Admin</span>
-                </button>
-              )}
+              <button
+                onClick={openResetModal}
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[11px] text-[14px] font-semibold text-[#FECDD3] bg-[#240B11] hover:bg-[#5C0A16] border border-[#6E1A2A] transition-colors cursor-pointer"
+                title="Reset Data Awal"
+              >
+                <RotateCcw className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                {(!sidebarCollapsed || isDrawer) && <span>Reset Data Awal</span>}
+              </button>
             </div>
           </div>
         )}
@@ -474,10 +542,14 @@ export const Layout: React.FC<LayoutProps> = ({
               </div>
               <div className="min-w-0">
                 <div className="text-[13.5px] font-bold text-white truncate">
-                  {isAdmin ? 'Mode Admin Aktif' : 'Mode Penonton'}
+                  {isAdmin ? 'Admin Aktif' : 'Mode Penonton'}
                 </div>
                 <div className="text-[12px] text-[#D6B4BB] truncate">
-                  {isAdmin ? 'Akses edit penuh aktif' : 'Masuk dengan password'}
+                  {isAdmin
+                    ? 'Akses penuh tersedia'
+                    : needsAuthSetup
+                    ? 'Atur password Admin'
+                    : 'Masuk dengan password'}
                 </div>
               </div>
             </div>
@@ -495,7 +567,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 className="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] text-white text-[13px] font-semibold hover:from-[#DC2645] hover:to-[#8B0F24] transition-colors flex items-center justify-center gap-2 cursor-pointer border border-[#FF6B81]/40"
               >
                 <LogIn className="w-4 h-4" />
-                Login Admin
+                {needsAuthSetup ? 'Buat Password Admin' : 'Login Admin'}
               </button>
             )}
           </div>
@@ -503,7 +575,7 @@ export const Layout: React.FC<LayoutProps> = ({
           <button
             onClick={() => (isAdmin ? logout() : openLoginModal())}
             className="w-full flex items-center justify-center p-2.5 rounded-lg bg-[#2B0A11] text-white hover:bg-[#6E0D1E] cursor-pointer border border-[#521824]"
-            title={isAdmin ? 'Keluar Admin' : 'Login Admin'}
+            title={isAdmin ? 'Keluar Admin' : needsAuthSetup ? 'Buat Password Admin' : 'Login Admin'}
           >
             {isAdmin ? <ShieldCheck className="w-5 h-5 text-[#34D399]" /> : <LogIn className="w-5 h-5" />}
           </button>
@@ -582,13 +654,24 @@ export const Layout: React.FC<LayoutProps> = ({
 
           {/* Right: Search, Notifications, Primary Action / Profile */}
           <div className="flex items-center gap-2 md:gap-3 shrink-0 relative">
+            {(searchOpen || notifOpen || profileOpen) && (
+              <div
+                className="fixed inset-0 z-30"
+                onClick={() => {
+                  setSearchOpen(false);
+                  setNotifOpen(false);
+                  setProfileOpen(false);
+                }}
+              />
+            )}
+
             <button
               onClick={() => {
                 setSearchOpen((v) => !v);
                 setNotifOpen(false);
                 setProfileOpen(false);
               }}
-              className="w-10 h-10 rounded-lg border border-[#5C1A28] bg-[#240B11] hover:bg-[#4A0B17] flex items-center justify-center text-white transition-colors cursor-pointer"
+              className="relative z-40 w-10 h-10 rounded-lg border border-[#5C1A28] bg-[#240B11] hover:bg-[#4A0B17] flex items-center justify-center text-white transition-colors cursor-pointer"
               aria-label="Cari tim, lapangan, atau pertandingan"
               title="Pencarian Cepat"
             >
@@ -601,7 +684,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 setSearchOpen(false);
                 setProfileOpen(false);
               }}
-              className="relative w-10 h-10 rounded-lg border border-[#5C1A28] bg-[#240B11] hover:bg-[#4A0B17] flex items-center justify-center text-white transition-colors cursor-pointer"
+              className="relative z-40 w-10 h-10 rounded-lg border border-[#5C1A28] bg-[#240B11] hover:bg-[#4A0B17] flex items-center justify-center text-white transition-colors cursor-pointer"
               aria-label="Aktivitas terbaru"
               title="Aktivitas Turnamen"
             >
@@ -618,23 +701,23 @@ export const Layout: React.FC<LayoutProps> = ({
                   setSearchOpen(false);
                   setNotifOpen(false);
                 }}
-                className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-lg border border-[#6E1A2A] bg-[#2B0A11] hover:bg-[#4A0B17] transition-colors cursor-pointer"
+                className="relative z-40 flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-lg border border-[#059669]/60 bg-[#09291E] hover:bg-[#0D3829] transition-colors cursor-pointer"
               >
-                <div className="w-8 h-8 rounded-md bg-gradient-to-br from-[#C81E3A] to-[#6E0D1E] text-white text-[13px] font-bold flex items-center justify-center">
-                  A
+                <div className="w-7 h-7 rounded-md bg-[#10B981] text-[#051B14] text-[13px] font-extrabold flex items-center justify-center">
+                  <ShieldCheck className="w-4 h-4" />
                 </div>
-                <span className="hidden sm:inline text-[14px] font-semibold text-white">
-                  Admin
+                <span className="hidden sm:inline text-[14px] font-bold text-white">
+                  Menu Admin
                 </span>
-                <ChevronDown className="w-4 h-4 text-[#E6CFD4]" />
+                <ChevronDown className={`w-4 h-4 text-[#A7F3D0] transition-transform ${profileOpen ? 'rotate-180' : ''}`} />
               </button>
             ) : (
               <button
                 onClick={openLoginModal}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] hover:from-[#DC2645] hover:to-[#8B0F24] text-white text-[14px] font-semibold transition-colors whitespace-nowrap cursor-pointer border border-[#FF6B81]/40"
+                className="relative z-40 inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gradient-to-r from-[#C81E3A] to-[#6E0D1E] hover:from-[#DC2645] hover:to-[#8B0F24] text-white text-[14px] font-semibold transition-colors whitespace-nowrap cursor-pointer border border-[#FF6B81]/40"
               >
                 <LogIn className="w-4 h-4" />
-                <span>Login Admin</span>
+                <span>{needsAuthSetup ? 'Atur Password' : 'Login Admin'}</span>
               </button>
             )}
 
@@ -762,37 +845,48 @@ export const Layout: React.FC<LayoutProps> = ({
               </div>
             )}
 
-            {/* Admin Profile Dropdown */}
+            {/* Admin Menu Dropdown */}
             {profileOpen && isAdmin && (
-              <div className="absolute right-0 top-13 w-[260px] bg-[#190E12] rounded-2xl border border-[#5C1A28] shadow-2xl p-3.5 z-40 space-y-1.5">
-                <div className="px-2 py-2 border-b border-[#4D1622] mb-1.5">
-                  <div className="text-[14px] font-bold text-white">Administrator PSSI</div>
-                  <div className="text-[12px] text-[#34D399] font-semibold">Sesi Admin Aktif</div>
+              <div className="absolute right-0 top-13 w-[275px] bg-[#190E12] rounded-2xl border border-[#5C1A28] shadow-2xl p-3.5 z-40 space-y-1.5">
+                <div className="px-2.5 py-2 border-b border-[#4D1622] mb-1.5 flex items-center justify-between">
+                  <div>
+                    <div className="text-[14px] font-bold text-white">Menu Admin PSSI</div>
+                    <div className="text-[12px] text-[#34D399] font-semibold">Sesi Admin Aktif</div>
+                  </div>
+                  <button
+                    onClick={() => setProfileOpen(false)}
+                    className="p-1 rounded-md text-[#D6B4BB] hover:bg-[#3A0C15] hover:text-white cursor-pointer"
+                    aria-label="Tutup Menu Admin"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
                 <button
                   onClick={openChangePwdModal}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13.5px] font-semibold text-white hover:bg-[#3A0C15] transition-colors cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13.5px] font-semibold text-white hover:bg-[#3A0C15] transition-colors cursor-pointer text-left"
                 >
-                  <KeyRound className="w-4 h-4 text-[#FCD34D]" />
-                  Ubah Password Admin
+                  <KeyRound className="w-4 h-4 text-[#FCD34D] shrink-0" />
+                  <span>Ubah Password Admin</span>
                 </button>
                 <button
                   onClick={openResetModal}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13.5px] font-semibold text-[#FDE68A] hover:bg-[#3A0C15] transition-colors cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13.5px] font-semibold text-[#FDE68A] hover:bg-[#3A0C15] transition-colors cursor-pointer text-left"
                 >
-                  <RotateCcw className="w-4 h-4 text-[#F59E0B]" />
-                  Reset Data Awal
+                  <RotateCcw className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                  <span>Reset Data Awal</span>
                 </button>
-                <button
-                  onClick={() => {
-                    setProfileOpen(false);
-                    logout();
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13.5px] font-semibold text-[#FF8599] hover:bg-[#4A0B17] transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                  Keluar Admin
-                </button>
+                <div className="pt-1 mt-1 border-t border-[#4D1622]">
+                  <button
+                    onClick={() => {
+                      setProfileOpen(false);
+                      logout();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13.5px] font-semibold text-[#FF8599] hover:bg-[#4A0B17] transition-colors cursor-pointer text-left"
+                  >
+                    <LogOut className="w-4 h-4 shrink-0" />
+                    <span>Keluar Admin</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -814,60 +908,74 @@ export const Layout: React.FC<LayoutProps> = ({
 
       {/* Admin Password Login / First-Run Setup Modal (No Google Login) */}
       {loginModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]">
-          <div className="bg-[#190E12] rounded-2xl border border-[#6E1A2A] shadow-2xl w-full max-w-[440px] p-6">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLoginModalOpen(false);
+          }}
+        >
+          <div className="bg-[#190E12] rounded-2xl border border-[#6E1A2A] shadow-2xl w-full max-w-[450px] p-6">
             <div className="flex items-start justify-between mb-4">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#C81E3A] to-[#4A0814] text-white flex items-center justify-center border border-[#FF6B81]/40">
                   <KeyRound className="w-6 h-6" />
                 </div>
                 <div>
-                  <h3 className="font-heading text-[18px] font-bold text-white">
-                    {needsAuthSetup ? 'Aktifkan Password Admin' : 'Login Admin Turnamen'}
+                  <div className="inline-flex items-center px-2 py-0.5 rounded bg-[#3A0C15] text-[11px] font-bold uppercase tracking-wider text-[#FCD34D] mb-1">
+                    {needsAuthSetup ? 'Pengaturan Awal' : 'Akses Administrator'}
+                  </div>
+                  <h3 className="font-heading text-[18px] font-bold text-white leading-tight">
+                    {needsAuthSetup ? 'Buat Password Admin Pertama' : 'Login Admin Turnamen'}
                   </h3>
-                  <p className="text-[13px] text-[#FCD34D]">PSSI Kabupaten Temanggung 2026</p>
                 </div>
               </div>
               <button
                 onClick={() => setLoginModalOpen(false)}
                 className="p-1.5 rounded-lg text-[#D6B4BB] hover:bg-[#3A0C15] cursor-pointer"
+                aria-label="Tutup modal login"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <p className="text-[14px] text-[#E6CFD4] leading-relaxed mb-5">
+            <p className="text-[14px] text-[#E6CFD4] leading-relaxed mb-4">
               {needsAuthSetup
-                ? 'Buat password Admin pertama untuk mengelola peserta, drawing undian, bagan, serta jadwal pertandingan. Anda dapat mengubah password kapan saja setelah masuk.'
-                : 'Masukkan password Admin untuk mengelola peserta, drawing undian, bagan, serta jadwal & skor pertandingan.'}
+                ? 'Belum ada password Admin tersimpan. Silakan buat password baru untuk mengaktifkan menu Admin dan dapat diubah kapan saja setelah masuk.'
+                : 'Masukkan password Admin untuk membuka menu pengaturan peserta, drawing undian, bagan, serta jadwal pertandingan.'}
             </p>
 
             <form onSubmit={handleAuthSubmit} className="space-y-4">
               <div>
-                <label className="block text-[13.5px] font-semibold text-white mb-1.5">
-                  {needsAuthSetup ? 'Password Admin Baru (min. 4 karakter)' : 'Password Admin'}
-                </label>
-                <div className="relative">
-                  <input
-                    autoFocus
-                    type={showLoginPwd ? 'text' : 'password'}
-                    value={loginPassword}
-                    onChange={(e) => {
-                      setLoginPassword(e.target.value);
-                      setAuthError('');
-                    }}
-                    placeholder={needsAuthSetup ? 'Buat password awal Admin...' : 'Masukkan password Admin...'}
-                    className="w-full h-12 pl-4 pr-12 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[15px] text-white placeholder-[#B89AA0] focus:outline-none focus:border-[#E11D48]"
-                  />
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[13.5px] font-semibold text-white">
+                    {needsAuthSetup ? 'Password Admin Baru (min. 4 karakter)' : 'Password Admin'}
+                  </label>
                   <button
                     type="button"
                     onClick={() => setShowLoginPwd((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-[#D6B4BB] hover:text-white cursor-pointer"
-                    aria-label="Tampilkan password"
+                    className="text-[12px] font-semibold text-[#FCD34D] hover:underline cursor-pointer flex items-center gap-1"
                   >
-                    {showLoginPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    {showLoginPwd ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    {showLoginPwd ? 'Sembunyikan' : 'Lihat Password'}
                   </button>
                 </div>
+                <input
+                  autoFocus
+                  type={showLoginPwd ? 'text' : 'password'}
+                  value={loginPassword}
+                  onChange={(e) => {
+                    setLoginPassword(e.target.value);
+                    setAuthError('');
+                  }}
+                  onKeyDown={updateCapsLockState}
+                  onKeyUp={updateCapsLockState}
+                  autoComplete="new-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder={needsAuthSetup ? 'Buat password awal Admin...' : 'Masukkan password Admin...'}
+                  className="w-full h-12 px-4 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[15px] text-white placeholder-[#B89AA0] focus:outline-none focus:border-[#E11D48]"
+                />
               </div>
 
               {needsAuthSetup && (
@@ -882,9 +990,22 @@ export const Layout: React.FC<LayoutProps> = ({
                       setSetupConfirmPassword(e.target.value);
                       setAuthError('');
                     }}
+                    onKeyDown={updateCapsLockState}
+                    onKeyUp={updateCapsLockState}
+                    autoComplete="new-password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder="Ulangi password baru..."
                     className="w-full h-12 px-4 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[15px] text-white placeholder-[#B89AA0] focus:outline-none focus:border-[#E11D48]"
                   />
+                </div>
+              )}
+
+              {capsLockOn && (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#3D2607] border border-[#F59E0B]/60 text-[12.5px] font-semibold text-[#FDE68A]">
+                  <AlertTriangle className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                  <span>Caps Lock sedang aktif — perhatikan huruf besar/kecil.</span>
                 </div>
               )}
 
@@ -892,6 +1013,14 @@ export const Layout: React.FC<LayoutProps> = ({
                 <div className="p-3 rounded-xl bg-[#4A0B17] border border-[#C81E3A] text-[13px] font-semibold text-[#FECDD3]">
                   {authError}
                 </div>
+              )}
+
+              {!needsAuthSetup && (
+                <p className="text-[12px] text-[#D6B4BB] leading-relaxed">
+                  {envConfigured
+                    ? 'Anda dapat masuk menggunakan password yang disimpan atau nilai ADMIN_PASSWORD di Settings -> Secrets.'
+                    : 'Lupa password? Anda dapat menambahkan atau mengganti variabel ADMIN_PASSWORD di menu Settings -> Secrets.'}
+                </p>
               )}
 
               <div className="flex flex-col gap-2.5 pt-1">
@@ -905,7 +1034,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     ? 'Memverifikasi...'
                     : needsAuthSetup
                     ? 'Simpan Password & Masuk Admin'
-                    : 'Masuk sebagai Admin'}
+                    : 'Masuk ke Menu Admin'}
                 </button>
                 <button
                   type="button"
@@ -922,7 +1051,12 @@ export const Layout: React.FC<LayoutProps> = ({
 
       {/* Change Password Modal */}
       {changePasswordModalOpen && isAdmin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setChangePasswordModalOpen(false);
+          }}
+        >
           <div className="bg-[#190E12] rounded-2xl border border-[#6E1A2A] shadow-2xl w-full max-w-[440px] p-6">
             <div className="flex items-start justify-between mb-4">
               <div className="flex items-center gap-3">
@@ -939,6 +1073,7 @@ export const Layout: React.FC<LayoutProps> = ({
               <button
                 onClick={() => setChangePasswordModalOpen(false)}
                 className="p-1.5 rounded-lg text-[#D6B4BB] hover:bg-[#3A0C15] cursor-pointer"
+                aria-label="Tutup modal ubah password"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -946,34 +1081,41 @@ export const Layout: React.FC<LayoutProps> = ({
 
             <form onSubmit={handleChangePwdSubmit} className="space-y-4">
               <div>
-                <label className="block text-[13.5px] font-semibold text-white mb-1.5">
-                  Password Saat Ini
-                </label>
-                <div className="relative">
-                  <input
-                    autoFocus
-                    type={showChangePwd ? 'text' : 'password'}
-                    value={currentPwd}
-                    onChange={(e) => {
-                      setCurrentPwd(e.target.value);
-                      setChangePwdError('');
-                    }}
-                    placeholder="Masukkan password saat ini..."
-                    className="w-full h-11 pl-4 pr-11 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[14.5px] text-white focus:outline-none focus:border-[#E11D48]"
-                  />
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[13.5px] font-semibold text-white">
+                    Password Saat Ini
+                  </label>
                   <button
                     type="button"
                     onClick={() => setShowChangePwd((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#D6B4BB] hover:text-white cursor-pointer"
+                    className="text-[12px] font-semibold text-[#FCD34D] hover:underline cursor-pointer flex items-center gap-1"
                   >
-                    {showChangePwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    {showChangePwd ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    {showChangePwd ? 'Sembunyikan' : 'Lihat Password'}
                   </button>
                 </div>
+                <input
+                  autoFocus
+                  type={showChangePwd ? 'text' : 'password'}
+                  value={currentPwd}
+                  onChange={(e) => {
+                    setCurrentPwd(e.target.value);
+                    setChangePwdError('');
+                  }}
+                  onKeyDown={updateCapsLockState}
+                  onKeyUp={updateCapsLockState}
+                  autoComplete="new-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder="Masukkan password saat ini..."
+                  className="w-full h-11 px-4 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[14.5px] text-white focus:outline-none focus:border-[#E11D48]"
+                />
               </div>
 
               <div>
                 <label className="block text-[13.5px] font-semibold text-white mb-1.5">
-                  Password Baru
+                  Password Baru (min. 4 karakter)
                 </label>
                 <input
                   type={showChangePwd ? 'text' : 'password'}
@@ -982,6 +1124,12 @@ export const Layout: React.FC<LayoutProps> = ({
                     setNewPwd(e.target.value);
                     setChangePwdError('');
                   }}
+                  onKeyDown={updateCapsLockState}
+                  onKeyUp={updateCapsLockState}
+                  autoComplete="new-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   placeholder="Minimal 4 karakter..."
                   className="w-full h-11 px-4 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[14.5px] text-white focus:outline-none focus:border-[#E11D48]"
                 />
@@ -998,10 +1146,23 @@ export const Layout: React.FC<LayoutProps> = ({
                     setConfirmNewPwd(e.target.value);
                     setChangePwdError('');
                   }}
+                  onKeyDown={updateCapsLockState}
+                  onKeyUp={updateCapsLockState}
+                  autoComplete="new-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   placeholder="Ketik ulang password baru..."
                   className="w-full h-11 px-4 rounded-xl border border-[#5C1A28] bg-[#0B0708] text-[14.5px] text-white focus:outline-none focus:border-[#E11D48]"
                 />
               </div>
+
+              {capsLockOn && (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#3D2607] border border-[#F59E0B]/60 text-[12.5px] font-semibold text-[#FDE68A]">
+                  <AlertTriangle className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                  <span>Caps Lock sedang aktif — perhatikan huruf besar/kecil.</span>
+                </div>
+              )}
 
               {changePwdError && (
                 <div className="p-3 rounded-xl bg-[#4A0B17] border border-[#C81E3A] text-[13px] font-semibold text-[#FECDD3]">

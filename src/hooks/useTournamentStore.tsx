@@ -57,9 +57,12 @@ interface TournamentContextValue {
   setResetModalOpen: (open: boolean) => void;
   showToast: (message: string, type?: ToastItem['type']) => void;
   dismissToast: (id: string) => void;
-  setupAdminPassword: (password: string) => Promise<boolean>;
-  loginWithPassword: (password: string) => Promise<boolean>;
-  changeAdminPassword: (currentPassword: string, newPassword: string) => Promise<boolean>;
+  setupAdminPassword: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  loginWithPassword: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  changeAdminPassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
   addTeam: (leagueId: LeagueId, name: string, shortCode?: string) => Promise<void>;
   updateTeam: (
@@ -174,6 +177,12 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     void fetchTournamentState();
   }, [refreshAuthStatus, fetchTournamentState]);
 
+  useEffect(() => {
+    if (loginModalOpen) {
+      void refreshAuthStatus();
+    }
+  }, [loginModalOpen, refreshAuthStatus]);
+
   const teams = useMemo(() => {
     return [...dbTeams].sort((a, b) => a.seedNumber - b.seedNumber || a.name.localeCompare(b.name));
   }, [dbTeams]);
@@ -251,7 +260,7 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   // --- AUTH ACTIONS ---
   const setupAdminPassword = useCallback(
-    async (password: string): Promise<boolean> => {
+    async (password: string): Promise<{ ok: boolean; error?: string }> => {
       try {
         const res = await fetch('/api/auth/setup', {
           method: 'POST',
@@ -260,25 +269,28 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         });
         const data = (await res.json()) as { token?: string; error?: string };
         if (!res.ok || !data.token) {
-          showToast(data.error || 'Gagal mengaktifkan password Admin.', 'error');
-          return false;
+          const msg = data.error || 'Gagal mengaktifkan password Admin.';
+          await refreshAuthStatus();
+          showToast(msg, 'error');
+          return { ok: false, error: msg };
         }
         setAdminToken(data.token);
         setNeedsAuthSetup(false);
         setLoginModalOpen(false);
         showToast('Password Admin aktif & Anda telah masuk ke mode Admin.');
         await fetchTournamentState();
-        return true;
+        return { ok: true };
       } catch {
-        showToast('Gagal menghubungi server.', 'error');
-        return false;
+        const msg = 'Gagal menghubungi server.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
       }
     },
-    [showToast, fetchTournamentState]
+    [showToast, fetchTournamentState, refreshAuthStatus]
   );
 
   const loginWithPassword = useCallback(
-    async (password: string): Promise<boolean> => {
+    async (password: string): Promise<{ ok: boolean; error?: string }> => {
       try {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
@@ -287,24 +299,30 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         });
         const data = (await res.json()) as { token?: string; error?: string };
         if (!res.ok || !data.token) {
-          showToast(data.error || 'Password Admin salah.', 'error');
-          return false;
+          const msg = data.error || 'Password Admin salah.';
+          await refreshAuthStatus();
+          showToast(msg, 'error');
+          return { ok: false, error: msg };
         }
         setAdminToken(data.token);
         setLoginModalOpen(false);
         showToast('Berhasil login sebagai Admin PSSI Temanggung.');
-        return true;
+        return { ok: true };
       } catch {
-        showToast('Gagal menghubungi server.', 'error');
-        return false;
+        const msg = 'Gagal menghubungi server.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
       }
     },
-    [showToast]
+    [showToast, refreshAuthStatus]
   );
 
   const changeAdminPassword = useCallback(
-    async (currentPassword: string, newPassword: string): Promise<boolean> => {
-      if (!requireAdmin()) return false;
+    async (
+      currentPassword: string,
+      newPassword: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!requireAdmin()) return { ok: false, error: 'Sesi Admin tidak aktif.' };
       try {
         const res = await fetch('/api/auth/change-password', {
           method: 'POST',
@@ -316,17 +334,19 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         });
         const data = (await res.json()) as { token?: string; message?: string; error?: string };
         if (!res.ok || !data.token) {
-          showToast(data.error || 'Gagal mengubah password Admin.', 'error');
-          return false;
+          const msg = data.error || 'Gagal mengubah password Admin.';
+          showToast(msg, 'error');
+          return { ok: false, error: msg };
         }
         setAdminToken(data.token);
         setChangePasswordModalOpen(false);
         showToast(data.message || 'Password Admin berhasil diubah.');
         await fetchTournamentState();
-        return true;
+        return { ok: true };
       } catch {
-        showToast('Gagal menghubungi server.', 'error');
-        return false;
+        const msg = 'Gagal menghubungi server.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
       }
     },
     [requireAdmin, showToast, fetchTournamentState]
