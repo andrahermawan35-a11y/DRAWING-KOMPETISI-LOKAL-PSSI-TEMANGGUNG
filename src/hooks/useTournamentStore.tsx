@@ -34,6 +34,17 @@ interface TournamentStatePayload {
 }
 
 const PUBLIC_SNAPSHOT_KEY = 'pssi_tmg_public_snapshot_v3';
+const SYNC_CHANNEL_NAME = 'pssi_tmg_sync_v1';
+
+function computeStateSignature(data: Pick<TournamentStatePayload, 'teams' | 'venues' | 'matches' | 'meta' | 'activities'>): string {
+  return JSON.stringify({
+    teams: data.teams,
+    venues: data.venues,
+    matches: data.matches,
+    meta: data.meta,
+    activities: data.activities || [],
+  });
+}
 
 function readPublicSnapshot(): TournamentStatePayload | null {
   try {
@@ -143,6 +154,10 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const storagePersistentRef = useRef(true);
   storagePersistentRef.current = storagePersistent;
   const ephemeralNeedsHydrateRef = useRef(false);
+  const isSyncingRef = useRef(false);
+  const mutationEpochRef = useRef(0);
+  const lastSignatureRef = useRef<string>('');
+  const syncChannelRef = useRef<BroadcastChannel | null>(null);
 
   const showToast = useCallback((message: string, type: ToastItem['type'] = 'success') => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -157,7 +172,7 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, []);
 
   const applyServerState = useCallback(
-    (data: TournamentStatePayload, saveSnapshot = false) => {
+    (data: TournamentStatePayload, saveSnapshot = false, broadcast = false) => {
       if (typeof data.storagePersistent === 'boolean') {
         setStoragePersistent(data.storagePersistent);
         storagePersistentRef.current = data.storagePersistent;
@@ -165,11 +180,16 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (typeof data.storageMode === 'string') {
         setStorageMode(data.storageMode);
       }
-      setDbTeams(data.teams);
-      setDbVenues(data.venues);
-      setDbMatches(data.matches);
-      setDbMeta(data.meta);
-      setActivities(data.activities || []);
+
+      const nextSig = computeStateSignature(data);
+      if (nextSig !== lastSignatureRef.current) {
+        lastSignatureRef.current = nextSig;
+        setDbTeams(data.teams);
+        setDbVenues(data.venues);
+        setDbMatches(data.matches);
+        setDbMeta(data.meta);
+        setActivities(data.activities || []);
+      }
 
       if (data.storagePersistent === false) {
         if (saveSnapshot) {
@@ -180,35 +200,62 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         clearPublicSnapshot();
         ephemeralNeedsHydrateRef.current = false;
       }
+
+      if (broadcast && syncChannelRef.current) {
+        try {
+          syncChannelRef.current.postMessage({ type: 'STATE_UPDATED', payload: data });
+        } catch {
+          // Ignore BroadcastChannel post errors
+        }
+      }
     },
     []
   );
 
   const fetchTournamentState = useCallback(async () => {
+    if (isSyncingRef.current) return;
+    const requestEpoch = mutationEpochRef.current;
+
     try {
-      const res = await fetch('/api/tournament/state');
-      if (res.ok) {
-        const data = (await res.json().catch(() => null)) as TournamentStatePayload | null;
-        if (!data) return;
+      const res = await fetch('/api/tournament/state', {
+        cache: 'no-store',
+        headers: {
+          'Cache-Control': 'no-cache',
+          Pragma: 'no-cache',
+        },
+      });
+      if (!res.ok) return;
 
-        if (data.storagePersistent === false && data.isModified === false) {
-          const cached = readPublicSnapshot();
-          if (cached) {
-            setStoragePersistent(false);
-            storagePersistentRef.current = false;
-            if (typeof data.storageMode === 'string') setStorageMode(data.storageMode);
-            ephemeralNeedsHydrateRef.current = true;
-            setDbTeams(cached.teams);
-            setDbVenues(cached.venues);
-            setDbMatches(cached.matches);
-            setDbMeta(cached.meta);
-            setActivities(cached.activities || []);
-            return;
-          }
+      const data = (await res.json().catch(() => null)) as TournamentStatePayload | null;
+      if (!data) return;
+      // Ignore stale GET responses if a local mutation happened while fetching
+      if (requestEpoch !== mutationEpochRef.current || isSyncingRef.current) return;
+
+      if (data.storagePersistent === false && data.isModified === false) {
+        const cached = readPublicSnapshot();
+        if (cached) {
+          setStoragePersistent(false);
+          storagePersistentRef.current = false;
+          if (typeof data.storageMode === 'string') setStorageMode(data.storageMode);
+          ephemeralNeedsHydrateRef.current = true;
+          applyServerState({ ...cached, storagePersistent: false, storageMode: data.storageMode }, false, false);
+
+          // Proactively hydrate cold serverless /tmp container
+          void fetch('/api/tournament/hydrate', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(cached),
+          })
+            .then((hRes) => {
+              if (hRes.ok) ephemeralNeedsHydrateRef.current = false;
+            })
+            .catch(() => undefined);
+          return;
         }
-
-        applyServerState(data, data.storagePersistent === false && data.isModified === true);
       }
+
+      applyServerState(data, data.storagePersistent === false && data.isModified === true, false);
     } catch (err) {
       console.warn('Tournament fetch notice:', err);
     } finally {
@@ -218,7 +265,65 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   useEffect(() => {
     void fetchTournamentState();
-  }, [fetchTournamentState]);
+
+    // Cross-tab instant synchronization via BroadcastChannel
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        const channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+        syncChannelRef.current = channel;
+        channel.onmessage = (event: MessageEvent<{ type?: string; payload?: TournamentStatePayload }>) => {
+          if (event.data?.type === 'STATE_UPDATED' && event.data.payload) {
+            mutationEpochRef.current += 1;
+            applyServerState(event.data.payload, false, false);
+          }
+        };
+      } catch {
+        syncChannelRef.current = null;
+      }
+    }
+
+    // Re-sync automatically on focus, tab visibility, online recovery, and localStorage events
+    const handleSyncTrigger = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchTournamentState();
+      }
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === PUBLIC_SNAPSHOT_KEY && e.newValue) {
+        const cached = readPublicSnapshot();
+        if (cached) {
+          mutationEpochRef.current += 1;
+          applyServerState({ ...cached, storagePersistent: storagePersistentRef.current }, false, false);
+        }
+      }
+    };
+
+    window.addEventListener('focus', handleSyncTrigger);
+    window.addEventListener('pageshow', handleSyncTrigger);
+    window.addEventListener('online', handleSyncTrigger);
+    window.addEventListener('storage', handleStorage);
+    document.addEventListener('visibilitychange', handleSyncTrigger);
+
+    // Background polling every 4 seconds when tab is visible so external updates appear automatically
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !isSyncingRef.current) {
+        void fetchTournamentState();
+      }
+    }, 4000);
+
+    return () => {
+      window.clearInterval(pollInterval);
+      window.removeEventListener('focus', handleSyncTrigger);
+      window.removeEventListener('pageshow', handleSyncTrigger);
+      window.removeEventListener('online', handleSyncTrigger);
+      window.removeEventListener('storage', handleStorage);
+      document.removeEventListener('visibilitychange', handleSyncTrigger);
+      if (syncChannelRef.current) {
+        syncChannelRef.current.close();
+        syncChannelRef.current = null;
+      }
+    };
+  }, [applyServerState, fetchTournamentState]);
 
   const teams = useMemo(() => {
     return [...dbTeams].sort((a, b) => a.seedNumber - b.seedNumber || a.name.localeCompare(b.name));
@@ -241,6 +346,8 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       body?: unknown,
       successMsg?: string
     ): Promise<boolean> => {
+      mutationEpochRef.current += 1;
+      isSyncingRef.current = true;
       setIsSyncing(true);
       try {
         // On ephemeral serverless containers without KV/Firestore, restore client snapshot before mutating
@@ -249,6 +356,7 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           if (cached) {
             await fetch('/api/tournament/hydrate', {
               method: 'POST',
+              cache: 'no-store',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(cached),
             }).catch(() => undefined);
@@ -258,6 +366,7 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
         const res = await fetch(url, {
           method,
+          cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
@@ -272,7 +381,7 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         }
 
         if (payload.teams && payload.venues && payload.matches) {
-          applyServerState(payload, true);
+          applyServerState(payload, true, true);
         }
         if (successMsg) {
           showToast(successMsg);
@@ -282,6 +391,7 @@ export const TournamentProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         showToast(err instanceof Error ? err.message : 'Gangguan koneksi ke server.', 'error');
         return false;
       } finally {
+        isSyncingRef.current = false;
         setIsSyncing(false);
       }
     },
